@@ -1,24 +1,427 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Editor, { loader } from "@monaco-editor/react";
+import * as monaco from "monaco-editor";
+
+// Bundle Monaco locally instead of loading from a CDN, so the viewer
+// works offline and in restricted demo environments.
+loader.config({ monaco });
+
+// Warm dark editor theme that sits comfortably inside the beige UI.
+monaco.editor.defineTheme("beige-dark", {
+  base: "vs-dark",
+  inherit: true,
+  rules: [
+    { token: "keyword", foreground: "e0a458" },
+    { token: "string", foreground: "b5c48c" },
+    { token: "number", foreground: "e8c07d" },
+    { token: "comment", foreground: "9a8a72", fontStyle: "italic" },
+    { token: "type", foreground: "d9b98a" },
+  ],
+  colors: {
+    "editor.background": "#2b2118",
+    "editor.foreground": "#efe6d4",
+    "editor.lineHighlightBackground": "#352a1f",
+    "editorLineNumber.foreground": "#8a775e",
+    "editorLineNumber.activeForeground": "#e0c9a0",
+    "editor.selectionBackground": "#5a4630",
+  },
+});
+
 import {
+  AlertTriangle,
+  BarChart3,
+  BookOpen,
   Check,
   Code2,
   FileText,
+  FlaskConical,
+  GraduationCap,
   LoaderCircle,
+  MessageSquareText,
+  Moon,
+  ScanSearch,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Target,
   Upload,
   X,
 } from "lucide-react";
+import { PIPELINE_STAGES, SECTION_TABS } from "./contracts";
+
+function monacoLanguage(language) {
+  const map = { cpp: "cpp", "c++": "cpp", js: "javascript", py: "python" };
+  return map[language] || language || "plaintext";
+}
+
+function PipelineStepper({ activeStage }) {
+  return (
+    <ol className="pipeline" aria-label="Grading pipeline progress">
+      {PIPELINE_STAGES.map((stage, index) => {
+        const state =
+          activeStage === -1
+            ? "idle"
+            : index < activeStage
+              ? "done"
+              : index === activeStage
+                ? "active"
+                : "idle";
+        return (
+          <li className={`pipeline-stage is-${state}`} key={stage.id}>
+            <span className="pipeline-dot">
+              {state === "done" ? <Check size={13} /> : stage.module}
+            </span>
+            <span className="pipeline-label">{stage.label}</span>
+            <span className="pipeline-detail">{stage.detail}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function SectionsPanel({ sections }) {
+  const [activeTab, setActiveTab] = useState("student_answer");
+  if (!sections) return null;
+  const active = SECTION_TABS.find((tab) => tab.id === activeTab);
+  return (
+    <section className="result-card">
+      <div className="result-heading">
+        <div>
+          <h2>
+            <FileText size={17} /> Extracted sections
+          </h2>
+          <p>Detected by Module 2 — the question, rubric and answer the grader worked from.</p>
+        </div>
+      </div>
+      <div className="section-tabs" role="tablist">
+        {SECTION_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={activeTab === tab.id ? "is-active" : ""}
+            onClick={() => setActiveTab(tab.id)}
+            type="button"
+          >
+            {tab.label}
+            {!sections[tab.id] && <span className="tab-missing">missing</span>}
+          </button>
+        ))}
+      </div>
+      <pre className="section-body">
+        {sections[active.id] || `No ${active.label.toLowerCase()} section was detected in this PDF.`}
+      </pre>
+    </section>
+  );
+}
+
+function AnalysisChips({ analysis }) {
+  if (!analysis) return null;
+  const chips = [];
+  if (analysis.syntax_ok) {
+    chips.push(<span className="chip is-good" key="syntax"><ShieldCheck size={12} /> Syntax OK</span>);
+  } else {
+    chips.push(
+      <span className="chip is-bad" key="syntax">
+        <AlertTriangle size={12} /> Syntax error, line {analysis.syntax_error?.line}
+      </span>,
+    );
+  }
+  if (analysis.structural_similarity != null) {
+    chips.push(
+      <span className="chip" key="sim">
+        <ScanSearch size={12} /> {Math.round(analysis.structural_similarity * 100)}% similar to reference
+      </span>,
+    );
+  }
+  if (analysis.has_loop) chips.push(<span className="chip" key="loop">Loop detected</span>);
+  if (analysis.has_recursion) chips.push(<span className="chip" key="rec">Recursion detected</span>);
+  if (!analysis.has_conditional && analysis.syntax_ok) {
+    chips.push(<span className="chip is-warn" key="cond">No edge-case guard</span>);
+  }
+  (analysis.unused_variables || []).forEach((name) =>
+    chips.push(<span className="chip is-warn" key={`unused-${name}`}>Unused: {name}</span>),
+  );
+  return <div className="analysis-chips">{chips}</div>;
+}
+
+function ScoreRing({ percent, total, max }) {
+  const radius = 49;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (percent / 100) * circumference;
+  return (
+    <div className="score-ring" aria-label={`Score ${total} of ${max}, ${percent} percent`}>
+      <svg width="118" height="118" viewBox="0 0 118 118">
+        <circle className="score-ring-track" cx="59" cy="59" r={radius} />
+        <circle
+          className="score-ring-value"
+          cx="59"
+          cy="59"
+          r={radius}
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <div className="score-ring-center">
+        <strong>
+          {total}
+          <small style={{ fontSize: 14, color: "var(--muted)" }}>/{max}</small>
+        </strong>
+        <span>{percent}%</span>
+      </div>
+    </div>
+  );
+}
+
+function GradeDashboard({ grade, role }) {
+  const percent = Math.round((grade.total_score / grade.max_score) * 100);
+  const confidencePct = Math.round(grade.confidence * 100);
+  return (
+    <section className="result-card">
+      <div className="result-heading">
+        <div>
+          <h2>
+            <GraduationCap size={17} /> Grade &amp; feedback
+          </h2>
+          <p>
+            Graded by Modules 3–10 · {grade.evaluator} evaluator
+            {grade.submission_id ? ` · ${grade.submission_id}` : ""}
+          </p>
+        </div>
+        {grade.needs_faculty_review ? (
+          <span className="chip is-warn"><AlertTriangle size={12} /> Faculty review</span>
+        ) : (
+          <span className="processed-status"><Check size={13} /> Auto-finalized</span>
+        )}
+      </div>
+
+      <div className="grade-hero">
+        <ScoreRing percent={percent} total={grade.total_score} max={grade.max_score} />
+        <div className="grade-meta">
+          <div>
+            <span className="meta-label">Grading confidence</span>
+            <div className="confidence-meter">
+              <span className="meter"><span style={{ width: `${confidencePct}%` }} /></span>
+              <strong>{confidencePct}%</strong>
+            </div>
+          </div>
+          <div>
+            <span className="meta-label">
+              Test cases · {grade.test_summary.passed}/{grade.test_summary.total} passed
+              {grade.test_summary.runner ? ` · ${grade.test_summary.runner} sandbox` : ""}
+            </span>
+            <div className="test-chips" style={{ marginTop: 6 }}>
+              {(grade.test_summary.results || []).map((test) => (
+                <span
+                  key={test.id}
+                  className={`test-chip ${test.passed ? "pass" : "fail"}${test.hidden ? " hidden-test" : ""}`}
+                  title={test.error || (test.passed ? "Passed" : `Expected ${test.expected}, got ${test.actual}`)}
+                >
+                  {test.passed ? <Check size={11} /> : <X size={11} />} {test.id}
+                </span>
+              ))}
+              {!grade.test_summary.total && <span className="chip">No tests for this question</span>}
+            </div>
+          </div>
+          {grade.test_summary.first_failure && (
+            <p className="warning-message" style={{ margin: 0 }}>
+              First failing test: {grade.test_summary.first_failure}
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div className="criteria-list">
+        {grade.criterion_evaluations.map((criterion) => (
+          <article className="criterion" key={criterion.criterion_id}>
+            <header>
+              <strong>{criterion.description}</strong>
+              <span className="criterion-marks">
+                {criterion.marks_awarded} <small>/ {criterion.max_marks}</small>
+              </span>
+            </header>
+            <div className="criterion-bar">
+              <span style={{ width: `${(criterion.marks_awarded / criterion.max_marks) * 100}%` }} />
+            </div>
+            <p>{criterion.justification}</p>
+            {criterion.errors.map((error) => (
+              <p className="criterion-error" key={error}>
+                <AlertTriangle size={13} /> {error}
+              </p>
+            ))}
+          </article>
+        ))}
+      </div>
+
+      <div className="feedback-block">
+        <div className="feedback-card">
+          <h3><MessageSquareText size={15} /> Feedback for the student</h3>
+          <p>{grade.student_feedback}</p>
+        </div>
+        {role === "teacher" && grade.teacher_summary && (
+          <div className="feedback-card" style={{ marginTop: 12, borderLeftColor: "var(--olive)" }}>
+            <h3><BarChart3 size={15} /> Class insight</h3>
+            <p>{grade.teacher_summary}</p>
+          </div>
+        )}
+        {grade.weak_topics?.length > 0 && (
+          <>
+            <h3><Target size={15} /> Practice next</h3>
+            <div className="topic-grid">
+              {grade.weak_topics.map((item) => (
+                <article className="topic-card" key={item.topic}>
+                  <strong><BookOpen size={13} /> {item.topic}</strong>
+                  <p>{item.suggestion}</p>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TeacherStats({ analytics }) {
+  if (!analytics) return null;
+  return (
+    <div className="stats-strip">
+      <div className="stat-card"><strong>{analytics.submissions}</strong><span>Submissions</span></div>
+      <div className="stat-card"><strong>{analytics.average_percent ?? "—"}{analytics.average_percent != null ? "%" : ""}</strong><span>Average score</span></div>
+      <div className="stat-card"><strong>{analytics.pending_review}</strong><span>Awaiting review</span></div>
+      <div className="stat-card"><strong>{analytics.faculty_overrides}</strong><span>Faculty decisions</span></div>
+    </div>
+  );
+}
+
+function ReviewQueue({ items, analytics, onDecide }) {
+  const [decided, setDecided] = useState({});
+  async function decide(item, action) {
+    await onDecide(item, action);
+    setDecided({ ...decided, [item.id]: action === "accept" ? "Accepted" : "Override recorded" });
+  }
+  return (
+    <section className="result-card">
+      <div className="result-heading">
+        <div>
+          <h2>
+            <AlertTriangle size={17} /> Faculty review queue
+          </h2>
+          <p>Low-confidence gradings from Module 8. Your decisions train Module 12.</p>
+        </div>
+        <span className="block-count">{items.length} waiting</span>
+      </div>
+      <TeacherStats analytics={analytics} />
+      {items.length === 0 && (
+        <div className="empty-result">
+          <strong>All clear.</strong>
+          <span>No submissions are waiting for review. Low-confidence gradings will appear here automatically.</span>
+        </div>
+      )}
+      <div className="review-list">
+        {items.map((item) => (
+          <article className="review-item" key={item.id}>
+            <div>
+              <strong>{item.student}</strong>
+              <span>{item.question}</span>
+              <span>
+                Score {item.score} · Confidence {Math.round(item.confidence * 100)}% · {item.reason}
+              </span>
+            </div>
+            {decided[item.id] ? (
+              <span className="processed-status">
+                <Check size={14} /> {decided[item.id]}
+              </span>
+            ) : (
+              <div className="review-actions">
+                <button className="btn btn-primary" type="button" onClick={() => decide(item, "accept")}>
+                  Accept
+                </button>
+                <button className="btn btn-outline" type="button" onClick={() => decide(item, "override")}>
+                  Override
+                </button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 function App() {
   const inputRef = useRef(null);
+  const gradeRef = useRef(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStage, setLoadingStage] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [role, setRole] = useState("student");
+  const [grade, setGrade] = useState(null);
+  const [reviewQueue, setReviewQueue] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [theme, setTheme] = useState(
+    () => document.documentElement.dataset.theme || "light",
+  );
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("grading-theme", theme);
+    } catch {
+      // Storage unavailable (private mode); theme just won't persist.
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#1d1712" : "#f5efe6");
+  }, [theme]);
+
+  // While grading runs, walk the stepper through the stages so the wait
+  // feels like progress instead of a frozen spinner.
+  useEffect(() => {
+    if (!isLoading) return undefined;
+    setLoadingStage(0);
+    const timer = setInterval(
+      () => setLoadingStage((stage) => Math.min(stage + 1, PIPELINE_STAGES.length - 1)),
+      700,
+    );
+    return () => clearInterval(timer);
+  }, [isLoading]);
+
+  useEffect(() => {
+    if (grade && gradeRef.current) {
+      gradeRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [grade]);
+
+  async function refreshTeacherData() {
+    try {
+      const [queueResponse, analyticsResponse] = await Promise.all([
+        fetch("/api/review-queue"),
+        fetch("/api/analytics"),
+      ]);
+      if (queueResponse.ok) setReviewQueue(await queueResponse.json());
+      if (analyticsResponse.ok) setAnalytics(await analyticsResponse.json());
+    } catch {
+      // Backend offline; teacher panels simply stay empty.
+    }
+  }
+
+  async function decideReview(item, action) {
+    await fetch(`/api/review-queue/${item.id}/override`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    refreshTeacherData();
+  }
 
   async function processFile(file) {
     if (!file) return;
     setError("");
     setResult(null);
+    setGrade(null);
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       setError("Please select a PDF file.");
       return;
@@ -28,16 +431,18 @@ function App() {
     const form = new FormData();
     form.append("file", file);
     try {
-      const response = await fetch("/api/extract", { method: "POST", body: form });
+      const response = await fetch("/api/submissions", { method: "POST", body: form });
       const payload = await response.json();
       if (!response.ok) {
-        throw new Error(payload.detail || "Unable to extract this PDF.");
+        throw new Error(payload.detail || "Unable to grade this PDF.");
       }
-      setResult(payload);
+      setResult(payload.extraction);
+      setGrade(payload.grade);
+      refreshTeacherData();
     } catch (requestError) {
       setError(
         requestError.message === "Failed to fetch"
-          ? "The extraction service is unavailable. Start the backend and try again."
+          ? "The grading service is unavailable. Start the backend and try again."
           : requestError.message,
       );
     } finally {
@@ -47,113 +452,189 @@ function App() {
 
   function clearFile() {
     setResult(null);
+    setGrade(null);
     setError("");
     if (inputRef.current) inputRef.current.value = "";
   }
+
+  const activeStage = isLoading ? loadingStage : grade ? PIPELINE_STAGES.length : result ? 2 : -1;
 
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-content">
-          <div className="page-context">
-            <span className="context-icon"><FileText size={17} /></span>
-            <span>Submission review</span>
+          <div className="brand">
+            <span className="brand-mark"><GraduationCap size={19} /></span>
+            <span>
+              <span className="brand-name">Automated Grading</span>
+              <br />
+              <span className="brand-sub">LLM-based assessment pipeline</span>
+            </span>
           </div>
-          <div className="instructor">
-            <span className="instructor-avatar">SK</span>
-            <span>Sanjay Kumar</span>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="theme-toggle"
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <div className="role-switch" role="tablist" aria-label="View as">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={role === "student"}
+              className={role === "student" ? "is-active" : ""}
+              onClick={() => setRole("student")}
+            >
+              Student
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={role === "teacher"}
+              className={role === "teacher" ? "is-active" : ""}
+              onClick={() => {
+                setRole("teacher");
+                refreshTeacherData();
+              }}
+            >
+              Teacher
+            </button>
+            </div>
           </div>
         </div>
       </header>
 
       <main className="main-content">
-        <section className="intro">
-          <p className="eyebrow">PDF CODE EXTRACTION</p>
-          <h1>Extract code from a PDF</h1>
-          <p className="intro-copy">
-            Upload a submission to extract its code and check the result.
-          </p>
-        </section>
-
-        <section
-          className={`upload-card${dragging ? " is-dragging" : ""}`}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => {
-            event.preventDefault();
-            setDragging(false);
-            processFile(event.dataTransfer.files[0]);
-          }}
-        >
-          <div className="card-heading">
-            <div>
-              <h2>Submission PDF</h2>
-              <p>PDF only · Maximum file size 20 MB</p>
+        <section className="hero">
+          <div>
+            <p className="eyebrow"><Sparkles size={11} /> AUTOMATED GRADING PIPELINE</p>
+            <h1>Grade a coding submission, with evidence.</h1>
+            <p className="intro-copy">
+              Upload a submission PDF and the full pipeline runs — extraction,
+              AST analysis, sandboxed test execution, rubric evaluation,
+              confidence checking and personalized feedback.
+            </p>
+            <div className="how-it-works">
+              <div className="how-step">
+                <span className="how-step-icon"><Upload size={15} /></span>
+                <span>
+                  <strong>Upload the PDF</strong>
+                  <span>Question, rubric, answer key and student code are extracted automatically.</span>
+                </span>
+              </div>
+              <div className="how-step">
+                <span className="how-step-icon"><FlaskConical size={15} /></span>
+                <span>
+                  <strong>Evidence, not guesses</strong>
+                  <span>Code is analysed structurally and actually run against test cases before grading.</span>
+                </span>
+              </div>
+              <div className="how-step">
+                <span className="how-step-icon"><MessageSquareText size={15} /></span>
+                <span>
+                  <strong>Feedback students can act on</strong>
+                  <span>Criterion marks, the exact failing test, and practice topics for weak areas.</span>
+                </span>
+              </div>
             </div>
-            {result && (
-              <span className="processed-status"><Check size={14} /> Processed</span>
-            )}
           </div>
 
-          <button
-            className="drop-zone"
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={isLoading}
+          <section
+            className={`upload-card${dragging ? " is-dragging" : ""}`}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              processFile(event.dataTransfer.files[0]);
+            }}
           >
-            <span className="upload-icon">
-              {isLoading ? (
-                <LoaderCircle className="spin" size={20} />
-              ) : (
-                <Upload size={20} />
+            <div className="card-heading">
+              <div>
+                <h2>Submission PDF</h2>
+                <p>PDF only · Maximum file size 20 MB</p>
+              </div>
+              {grade && (
+                <span className="processed-status"><Check size={13} /> Graded</span>
               )}
-            </span>
-            <span className="drop-title">
-              {isLoading ? "Extracting text and code…" : "Choose a PDF or drag it here"}
-            </span>
-            <span className="drop-hint">Your file is processed in memory, not stored.</span>
-            <input
-              ref={inputRef}
-              type="file"
-              accept="application/pdf,.pdf"
-              hidden
-              onChange={(event) => processFile(event.target.files?.[0])}
-            />
-          </button>
-
-          {error && <div className="error-message" role="alert">{error}</div>}
-
-          {result && (
-            <div className="file-row">
-              <span className="file-icon"><FileText size={17} /></span>
-              <span className="file-details">
-                <strong>{result.filename}</strong>
-                <span>{result.page_count} {result.page_count === 1 ? "page" : "pages"}</span>
-              </span>
-              <button
-                className="remove-file"
-                type="button"
-                aria-label="Remove PDF"
-                onClick={clearFile}
-              >
-                <X size={16} />
-              </button>
             </div>
-          )}
 
-          {result?.warnings?.map((warning) => (
-            <p className="warning-message" key={warning}>{warning}</p>
-          ))}
+            <button
+              className="drop-zone"
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={isLoading}
+            >
+              <span className="upload-icon">
+                {isLoading ? (
+                  <LoaderCircle className="spin" size={20} />
+                ) : (
+                  <Upload size={20} />
+                )}
+              </span>
+              <span className="drop-title">
+                {isLoading ? "Running the grading pipeline…" : "Choose a PDF or drag it here"}
+              </span>
+              <span className="drop-hint">
+                {isLoading
+                  ? PIPELINE_STAGES[loadingStage].label + " in progress"
+                  : "Graded end to end and stored for faculty review."}
+              </span>
+              <input
+                ref={inputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                hidden
+                onChange={(event) => processFile(event.target.files?.[0])}
+              />
+            </button>
+
+            {error && <div className="error-message" role="alert">{error}</div>}
+
+            {result && (
+              <div className="file-row">
+                <span className="file-icon"><FileText size={17} /></span>
+                <span className="file-details">
+                  <strong>{result.filename}</strong>
+                  <span>{result.page_count} {result.page_count === 1 ? "page" : "pages"}</span>
+                </span>
+                <button
+                  className="remove-file"
+                  type="button"
+                  aria-label="Remove PDF"
+                  onClick={clearFile}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            )}
+
+            {result?.warnings?.map((warning) => (
+              <p className="warning-message" key={warning}>{warning}</p>
+            ))}
+          </section>
         </section>
+
+        <PipelineStepper activeStage={activeStage} />
+
+        <div ref={gradeRef}>
+          {grade && <GradeDashboard grade={grade} role={role} />}
+        </div>
+
+        <SectionsPanel sections={result?.sections} />
 
         <section className="result-card">
           <div className="result-heading">
             <div>
               <h2><Code2 size={17} /> Extracted code</h2>
-              <p>{result ? "Review the code found in the document." : "Code found in the uploaded PDF will appear here."}</p>
+              <p>{result ? "The student's code, with Module 4's structural findings." : "Code found in the uploaded PDF will appear here."}</p>
             </div>
             {result && (
               <span className="block-count">
@@ -164,23 +645,31 @@ function App() {
 
           {result ? (
             result.code_blocks.length ? (
-              <div className="code-list">
-                {result.code_blocks.map((block, index) => (
-                  <article className="code-block" key={`${index}-${block.code.slice(0, 20)}`}>
-                    <div className="code-language">{block.language}</div>
-                    <pre>
-                      <code>
-                        {block.code.split("\n").map((line, lineIndex) => (
-                          <span className="code-line" key={lineIndex}>
-                            <span className="line-number">{lineIndex + 1}</span>
-                            <span>{line || " "}</span>
-                          </span>
-                        ))}
-                      </code>
-                    </pre>
-                  </article>
-                ))}
-              </div>
+              <>
+                <div className="code-list">
+                  {result.code_blocks.map((block, index) => (
+                    <article className="code-block" key={`${index}-${block.code.slice(0, 20)}`}>
+                      <div className="code-language"><Code2 size={12} /> {block.language}</div>
+                      <Editor
+                        height={`${Math.min(320, Math.max(90, block.code.split("\n").length * 19 + 24))}px`}
+                        language={monacoLanguage(block.language)}
+                        theme="beige-dark"
+                        value={block.code}
+                        options={{
+                          readOnly: true,
+                          minimap: { enabled: false },
+                          scrollBeyondLastLine: false,
+                          fontSize: 12.5,
+                          fontFamily: "'JetBrains Mono', Consolas, monospace",
+                          lineNumbersMinChars: 3,
+                          padding: { top: 10, bottom: 10 },
+                        }}
+                      />
+                    </article>
+                  ))}
+                </div>
+                <AnalysisChips analysis={grade?.static_analysis || result.static_analysis} />
+              </>
             ) : (
               <div className="empty-result">
                 <strong>No code block was detected.</strong>
@@ -189,7 +678,7 @@ function App() {
             )
           ) : (
             <div className="empty-result">
-              <span>Upload a PDF to view extracted code.</span>
+              <span>Upload a PDF to view extracted code and its structural analysis.</span>
             </div>
           )}
 
@@ -201,9 +690,13 @@ function App() {
           )}
         </section>
 
+        {role === "teacher" && (
+          <ReviewQueue items={reviewQueue} analytics={analytics} onDecide={decideReview} />
+        )}
+
         <footer className="page-footer">
-          <span>PDF code extraction</span>
-          <span>Files are not stored</span>
+          <span>Automated grading pipeline · Modules 0–12</span>
+          <span>Submissions are stored for review and analytics</span>
         </footer>
       </main>
     </div>

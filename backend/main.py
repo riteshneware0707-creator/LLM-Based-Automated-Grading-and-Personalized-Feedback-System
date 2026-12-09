@@ -6,6 +6,11 @@ from typing import Any
 import pymupdf as fitz
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+import storage
+from pipeline import grade_extraction
+from static_analysis import analyze_code
 
 app = FastAPI(title="Automated Grading — PDF Ingestion", version="0.1.0")
 
@@ -274,6 +279,16 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
     answer = sections.get("student_answer", "")
     code_blocks = extract_code_blocks(raw_text, answer)
 
+    # Module 4: structural evidence for the grading stages. The reference
+    # for similarity comes from the answer-key section when it has code.
+    static_analysis = None
+    if code_blocks:
+        reference_blocks = extract_code_blocks(
+            raw_text, sections.get("answer_key", "")
+        )
+        reference_code = reference_blocks[0]["code"] if reference_blocks else None
+        static_analysis = analyze_code(code_blocks[0]["code"], reference_code)
+
     return {
         "filename": "",
         "page_count": page_count,
@@ -284,6 +299,7 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             "student_answer": answer,
         },
         "code_blocks": code_blocks,
+        "static_analysis": static_analysis,
         "extracted_text": raw_text,
         "warnings": (
             ["No selectable text was found; this PDF may be scanned and need OCR."]
@@ -296,6 +312,17 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+class AnalyzeRequest(BaseModel):
+    code: str
+    reference_code: str | None = None
+
+
+@app.post("/api/analyze")
+async def analyze(request: AnalyzeRequest) -> dict[str, Any]:
+    """Module 4 standalone endpoint: structural analysis of one code block."""
+    return analyze_code(request.code, request.reference_code)
 
 
 @app.post("/api/extract")
@@ -312,3 +339,72 @@ async def extract_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
     result = parse_pdf(contents)
     result["filename"] = file.filename or "submission.pdf"
     return result
+
+
+class GradeRequest(BaseModel):
+    extraction: dict[str, Any]
+    filename: str = ""
+
+
+@app.post("/api/grade")
+async def grade(request: GradeRequest) -> dict[str, Any]:
+    """Run Modules 3-12 over an extraction result and persist the grade."""
+    return grade_extraction(request.extraction, request.filename)
+
+
+@app.post("/api/submissions")
+async def create_submission(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Full pipeline in one call: PDF upload -> extraction -> grade."""
+    extraction = await extract_pdf(file)
+    grade_result = grade_extraction(extraction, extraction.get("filename", ""))
+    return {"extraction": extraction, "grade": grade_result}
+
+
+@app.get("/api/submissions/{submission_id}")
+async def get_submission(submission_id: str) -> dict[str, Any]:
+    submission = storage.get_submission(submission_id)
+    if not submission:
+        raise HTTPException(status_code=404, detail="Submission not found.")
+    return submission
+
+
+@app.get("/api/review-queue")
+async def get_review_queue() -> list[dict[str, Any]]:
+    return storage.review_queue()
+
+
+class OverrideRequest(BaseModel):
+    action: str
+    corrected_score: float | None = None
+    note: str = ""
+
+
+@app.post("/api/review-queue/{submission_id}/override")
+async def override_submission(
+    submission_id: str, request: OverrideRequest
+) -> dict[str, Any]:
+    ok = storage.record_override(
+        submission_id,
+        action=request.action,
+        corrected_score=request.corrected_score,
+        note=request.note,
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail="Submission not found.")
+    return {"ok": True}
+
+
+@app.get("/api/analytics")
+async def get_analytics() -> dict[str, Any]:
+    return storage.analytics()
+
+
+# In production (single-service deploy) the built frontend is served by
+# this same app; in local dev the Vite server handles it instead.
+from pathlib import Path
+
+from fastapi.staticfiles import StaticFiles
+
+_FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: automated-grading
+    runtime: docker
+    plan: free
+    branch: deploy-render
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: GRADING_LLM_PROVIDER
+        value: evidence
