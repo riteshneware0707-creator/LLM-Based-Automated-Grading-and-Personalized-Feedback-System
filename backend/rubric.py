@@ -1,0 +1,92 @@
+"""Module 3: Rubric & Reference Retrieval (simplified MVP).
+
+Parses rubric text extracted from the PDF into structured criteria and
+matches the question to a question-bank entry (test cases + topics).
+The architecture's ChromaDB/embedding retrieval is deferred until the
+question bank is large enough for retrieval to pay off; keyword matching
+over a curated bank covers the MVP and keeps the same output contract.
+"""
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+BANK_PATH = Path(__file__).with_name("question_bank.json")
+
+_CRITERION_PATTERN = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?P<name>[A-Za-z][A-Za-z &/()'-]{1,60}?)\s*[:\-–]\s*(?P<marks>\d+(?:\.\d+)?)\s*(?:marks?)?\s*$",
+    re.MULTILINE,
+)
+
+DEFAULT_CRITERIA = [
+    {"id": "correctness", "description": "Correctness", "max_marks": 5.0},
+    {"id": "logic", "description": "Logic & structure", "max_marks": 3.0},
+    {"id": "style", "description": "Code quality", "max_marks": 2.0},
+]
+
+
+def _slug(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
+    return slug or "criterion"
+
+
+def parse_rubric(rubric_text: str) -> list[dict[str, Any]]:
+    """Turn 'Correctness: 5' style lines into structured criteria."""
+    criteria: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for match in _CRITERION_PATTERN.finditer(rubric_text or ""):
+        name = match.group("name").strip()
+        criterion_id = _slug(name)
+        if criterion_id in seen:
+            continue
+        seen.add(criterion_id)
+        criteria.append(
+            {
+                "id": criterion_id,
+                "description": name,
+                "max_marks": float(match.group("marks")),
+            }
+        )
+    if not criteria:
+        criteria = [dict(c) for c in DEFAULT_CRITERIA]
+    total = sum(c["max_marks"] for c in criteria) or 1.0
+    for criterion in criteria:
+        criterion["weight"] = round(criterion["max_marks"] / total, 4)
+    return criteria
+
+
+def load_question_bank() -> list[dict[str, Any]]:
+    if not BANK_PATH.exists():
+        return []
+    return json.loads(BANK_PATH.read_text())
+
+
+def match_question(question_text: str, code: str = "") -> dict[str, Any] | None:
+    """Find the bank entry whose keywords/function name match this submission."""
+    haystack = f"{question_text}\n{code}".lower()
+    best: dict[str, Any] | None = None
+    best_score = 0
+    for entry in load_question_bank():
+        score = 0
+        function_name = entry.get("function_name", "")
+        if function_name and function_name.lower() in haystack:
+            score += 3
+        score += sum(
+            1 for keyword in entry.get("keywords", []) if keyword.lower() in haystack
+        )
+        if score > best_score:
+            best, best_score = entry, score
+    return best if best_score > 0 else None
+
+
+def suggest_topics(
+    weak_topics: list[str], bank_entry: dict[str, Any] | None
+) -> list[dict[str, str]]:
+    """Module 10 (MVP): map weak topics to practice suggestions."""
+    suggestions: list[dict[str, str]] = []
+    bank_topics = (bank_entry or {}).get("topics", {})
+    for topic in weak_topics:
+        suggestion = bank_topics.get(topic) or f"Practice: targeted exercises on {topic.lower()}"
+        suggestions.append({"topic": topic, "suggestion": suggestion})
+    return suggestions

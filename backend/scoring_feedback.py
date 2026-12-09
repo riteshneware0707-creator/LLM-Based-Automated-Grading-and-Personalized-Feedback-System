@@ -1,0 +1,154 @@
+"""Modules 7-10: Scoring, Confidence, Feedback, Topic Suggestion."""
+
+from typing import Any
+
+from rubric import suggest_topics
+
+
+def score(evaluations: list[dict[str, Any]]) -> dict[str, Any]:
+    """Module 7: weighted total from criterion evaluations."""
+    total = sum(e["marks_awarded"] for e in evaluations)
+    maximum = sum(e["max_marks"] for e in evaluations)
+    return {
+        "total_score": round(total, 1),
+        "max_score": round(maximum, 1),
+        "percent": round(100 * total / maximum, 1) if maximum else 0.0,
+    }
+
+
+def confidence_check(
+    *,
+    percent: float,
+    test_summary: dict[str, Any] | None,
+    static_analysis: dict[str, Any] | None,
+    sections: dict[str, str],
+) -> dict[str, Any]:
+    """Module 8 (rule-based MVP): flag gradings a human should review.
+
+    Rules instead of logprob sampling: they are provider-independent,
+    free, and explainable to faculty. Borderline/disagreement cases are
+    exactly the ones self-consistency sampling would also catch.
+    """
+    reasons: list[str] = []
+    confidence = 0.95
+    analysis = static_analysis or {}
+
+    if not analysis.get("syntax_ok", True):
+        confidence -= 0.35
+        reasons.append("Code has a syntax error; partial credit is uncertain")
+    if not sections.get("rubric"):
+        confidence -= 0.2
+        reasons.append("No rubric section was detected in the PDF")
+    if not sections.get("student_answer"):
+        confidence -= 0.3
+        reasons.append("No student-answer section was detected")
+
+    pass_rate = (test_summary or {}).get("pass_rate")
+    if pass_rate is not None:
+        disagreement = abs(pass_rate * 100 - percent)
+        if disagreement > 35:
+            confidence -= 0.35
+            reasons.append("LLM/evidence score and test pass-rate disagree")
+        elif disagreement > 20:
+            confidence -= 0.15
+            reasons.append("Score and test pass-rate differ noticeably")
+    else:
+        confidence -= 0.1
+        reasons.append("No test cases available for this question")
+
+    if 40 <= percent <= 60:
+        confidence -= 0.1
+        reasons.append("Borderline score between rubric bands")
+
+    confidence = round(max(0.05, min(0.99, confidence)), 2)
+    return {
+        "confidence": confidence,
+        "needs_faculty_review": confidence < 0.7,
+        "reasons": reasons,
+    }
+
+
+def _weak_topics(
+    evaluations: list[dict[str, Any]],
+    static_analysis: dict[str, Any] | None,
+    test_summary: dict[str, Any] | None,
+) -> list[str]:
+    topics: list[str] = []
+    analysis = static_analysis or {}
+    if not analysis.get("syntax_ok", True):
+        topics.append("Syntax accuracy")
+    first_failure = (test_summary or {}).get("first_failure") or ""
+    if "IndexError" in first_failure or "empty" in first_failure:
+        topics.append("Edge-case handling")
+        topics.append("List indexing safety")
+    if not analysis.get("has_conditional", True):
+        topics.append("Edge-case handling")
+    if analysis.get("has_recursion") and any(
+        e["marks_awarded"] < e["max_marks"] for e in evaluations
+    ):
+        topics.append("Recursion base cases")
+    for evaluation in evaluations:
+        if evaluation["marks_awarded"] < evaluation["max_marks"] * 0.6:
+            if "correct" in evaluation["criterion_id"]:
+                topics.append("Edge-case handling")
+            elif "logic" in evaluation["criterion_id"]:
+                topics.append("Loop logic")
+    # Preserve order, drop duplicates.
+    return list(dict.fromkeys(topics))
+
+
+def generate_feedback(
+    *,
+    evaluations: list[dict[str, Any]],
+    score_result: dict[str, Any],
+    static_analysis: dict[str, Any] | None,
+    test_summary: dict[str, Any] | None,
+    bank_entry: dict[str, Any] | None,
+    class_stats: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Module 9 (template MVP; LLM wording when a provider is configured
+    is handled by Module 6 justifications) + Module 10 suggestions."""
+    errors: list[str] = []
+    strengths: list[str] = []
+    for evaluation in evaluations:
+        errors.extend(evaluation["errors"])
+        if evaluation["marks_awarded"] == evaluation["max_marks"]:
+            strengths.append(evaluation["description"].lower())
+
+    percent = score_result["percent"]
+    if percent >= 90:
+        opening = "Excellent work — this submission meets the rubric in full."
+    elif percent >= 70:
+        opening = "Good structure overall — most of the rubric is met."
+    elif percent >= 40:
+        opening = "Partially there — the core idea is present but key cases are missing."
+    else:
+        opening = "This submission needs significant rework before it meets the rubric."
+
+    parts = [opening]
+    if strengths:
+        parts.append(f"Full marks for: {', '.join(strengths)}.")
+    if errors:
+        parts.append("Main issue: " + errors[0].rstrip(".") + ".")
+        if len(errors) > 1:
+            parts.append("Also check: " + "; ".join(e.rstrip(".") for e in errors[1:3]) + ".")
+    if test_summary and test_summary.get("total"):
+        parts.append(
+            f"Your code passed {test_summary['passed']} of {test_summary['total']} test cases."
+        )
+    student_feedback = " ".join(parts)
+
+    teacher_summary = "No class data yet for this question."
+    if class_stats and class_stats.get("submissions", 0) >= 3:
+        teacher_summary = (
+            f"Class trend across {class_stats['submissions']} submissions: "
+            f"average {class_stats['average_percent']}%. "
+            f"Most common issue: {class_stats.get('common_issue', 'n/a')}."
+        )
+
+    weak = _weak_topics(evaluations, static_analysis, test_summary)
+    return {
+        "student_feedback": student_feedback,
+        "teacher_summary": teacher_summary,
+        "weak_topics": suggest_topics(weak, bank_entry),
+    }
