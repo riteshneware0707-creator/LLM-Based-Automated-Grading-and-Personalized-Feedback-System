@@ -5,14 +5,17 @@ ground-truth evidence for evaluation.
 
 Isolation strategy:
 - Preferred: Docker container (--network none, memory/CPU limits,
-  read-only filesystem, non-root) when a Docker daemon is available.
+  read-only filesystem, non-root, dropped capabilities) when a Docker daemon
+  is available.
 - Fallback (dev machines / CI without Docker): a subprocess in a temp
   directory with CPU/memory rlimits and a hard timeout. The fallback is
   NOT a security boundary against malicious code — it exists so the
-  pipeline runs everywhere; production deployments should use Docker.
+  pipeline runs everywhere. Set GRADING_REQUIRE_DOCKER=true in production
+  to fail closed rather than use this fallback.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +23,11 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any
+
+
+class SandboxUnavailableError(RuntimeError):
+    """Raised when isolated execution is required but Docker cannot run."""
+
 
 HARNESS = '''
 import json, sys, traceback
@@ -108,7 +116,10 @@ def _run_docker(code: str, tests: list[dict[str, Any]], timeout_s: float) -> dic
                     "--network", "none",
                     "--memory", "256m",
                     "--cpus", "0.5",
+                    "--pids-limit", "64",
                     "--read-only",
+                    "--cap-drop", "ALL",
+                    "--security-opt", "no-new-privileges:true",
                     "--user", "65534:65534",
                     "-v", f"{tmp}:/work:ro",
                     "-w", "/work",
@@ -120,10 +131,20 @@ def _run_docker(code: str, tests: list[dict[str, Any]], timeout_s: float) -> dic
                 timeout=timeout_s + 20,
             )
             elapsed_ms = int((time.monotonic() - started) * 1000)
+            if proc.returncode != 0:
+                raise SandboxUnavailableError(
+                    "Docker sandbox execution failed. Check the Docker daemon "
+                    "and the configured Python image."
+                )
             payload = json.loads(proc.stdout.strip().splitlines()[-1])
             return {"payload": payload, "elapsed_ms": elapsed_ms, "timed_out": False}
         except subprocess.TimeoutExpired:
             return {"payload": None, "elapsed_ms": int(timeout_s * 1000), "timed_out": True}
+        except OSError as error:
+            raise SandboxUnavailableError(
+                "Docker is required for isolated execution, but the Docker "
+                "client could not be started."
+            ) from error
 
 
 def docker_available() -> bool:
@@ -133,8 +154,19 @@ def docker_available() -> bool:
         return subprocess.run(
             ["docker", "info"], capture_output=True, timeout=5
         ).returncode == 0
-    except Exception:
+    except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+def _docker_is_required() -> bool:
+    value = os.environ.get("GRADING_REQUIRE_DOCKER", "false").strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off", ""}:
+        return False
+    raise ValueError(
+        "GRADING_REQUIRE_DOCKER must be set to true or false."
+    )
 
 
 def run_tests(
@@ -151,7 +183,18 @@ def run_tests(
             "load_error": None,
         }
 
-    runner = "docker" if (use_docker if use_docker is not None else docker_available()) else "subprocess"
+    if _docker_is_required():
+        if not docker_available():
+            raise SandboxUnavailableError(
+                "Docker is required to run student code safely, but no "
+                "reachable Docker daemon was found."
+            )
+        runner = "docker"
+    elif use_docker is not None:
+        runner = "docker" if use_docker else "subprocess"
+    else:
+        runner = "docker" if docker_available() else "subprocess"
+
     outcome = (
         _run_docker(code, test_cases, timeout_s)
         if runner == "docker"

@@ -14,7 +14,7 @@ feedback, while low-confidence gradings route to a faculty review queue.
 | 3 Rubric & reference retrieval | Rubric text → structured criteria; question-bank matching (`backend/rubric.py`, `question_bank.json`) |
 | 4 Static analysis | Python `ast`: syntax, structure, complexity flags, AST similarity (`backend/static_analysis.py`) |
 | 5 Sandboxed execution | Test-case runner; Docker when available, rlimited subprocess fallback (`backend/sandbox.py`) |
-| 6 LLM evaluation | OpenAI/Anthropic when a key is set; deterministic evidence evaluator otherwise (`backend/evaluation.py`) |
+| 6 LLM evaluation | Local Ollama/Qwen by default; optional OpenAI/Anthropic; deterministic evidence fallback (`backend/evaluation.py`) |
 | 7 Scoring | Weighted rubric totals (`backend/scoring_feedback.py`) |
 | 8 Confidence check | Rule-based flags: evidence disagreement, syntax errors, borderline scores |
 | 9 Feedback | Student feedback + teacher class summary |
@@ -68,19 +68,45 @@ exists, so the whole system deploys as one service. A `Dockerfile`
 and a Render blueprint (`render.yaml`) are included; on Render,
 create a Blueprint from this repo and deploy.
 
-## Enable real LLM grading (optional)
+## LLM grading
 
-Without a key, Module 6 uses the deterministic evidence evaluator
-(test pass-rate + AST evidence), so the system runs fully offline.
-To use an LLM, set one key before starting the backend:
+When no hosted API key is configured, Module 6 uses the local Qwen2.5-Coder
+7B model through Ollama. It is free to run locally and does not require an
+API key. Install
+[Ollama](https://ollama.com/download), then download the model once:
 
 ```bash
-export OPENAI_API_KEY=...        # or ANTHROPIC_API_KEY=...
-export GRADING_LLM_PROVIDER=openai   # optional; auto-detected otherwise
+ollama pull qwen2.5-coder:7b
 ```
 
-LLM failures fall back to the evidence evaluator automatically.
+Start Ollama before starting the backend. The default model is
+`qwen2.5-coder:7b`; override it with `OLLAMA_MODEL` or point
+`OLLAMA_BASE_URL` at a different Ollama server. To select a hosted provider
+instead, set `GRADING_LLM_PROVIDER=openai` or `GRADING_LLM_PROVIDER=anthropic`
+and provide its API key. The Anthropic provider defaults to Claude Sonnet 5.5.
+
+If Ollama is unavailable or grading fails, the pipeline falls back to the
+deterministic evidence evaluator. The Qwen model is open-weight and can be
+fine-tuned later; this change adds inference only, not training. See the
+[Ollama model page](https://ollama.com/library/qwen2.5-coder:7b) and
+[Qwen model card](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct).
+Fine-tuning will use the original Hugging Face checkpoint; the Ollama
+quantized model is for local inference.
 Student identifiers are not included in LLM prompts.
+
+## Sandboxed code execution
+
+Local development automatically uses Docker when available and otherwise
+uses the subprocess fallback. The fallback is not a security boundary.
+Production images set `GRADING_REQUIRE_DOCKER=true`; if Docker is missing or
+its daemon is unreachable, grading returns HTTP 503 instead of running
+student code without isolation. The Docker runner disables networking,
+limits memory, CPU, and process count, uses a read-only mount and filesystem,
+drops Linux capabilities, and runs as an unprivileged user.
+
+The current Render container does not provide a Docker daemon. Configure a
+reachable Docker engine and Docker client for that deployment before expecting
+submissions to grade; until then, fail-closed behavior is intentional.
 
 ## API
 

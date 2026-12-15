@@ -5,15 +5,25 @@ from collections import Counter
 from typing import Any
 
 import pymupdf as fitz
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from sandbox import SandboxUnavailableError
 import storage
 from pipeline import grade_extraction
 from static_analysis import analyze_code
 
 app = FastAPI(title="Automated Grading — PDF Ingestion", version="0.1.0")
+
+
+@app.exception_handler(SandboxUnavailableError)
+async def sandbox_unavailable(
+    _request: Request, error: SandboxUnavailableError
+) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(error)})
+
 
 app.add_middleware(
     CORSMiddleware,
