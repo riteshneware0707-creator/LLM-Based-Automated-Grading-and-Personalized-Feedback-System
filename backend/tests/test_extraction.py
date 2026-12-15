@@ -1,6 +1,13 @@
 import pymupdf as fitz
 
-from main import extract_code_blocks, extract_sections, normalize_text, parse_pdf
+from main import (
+    extract_code_blocks,
+    extract_question_submissions,
+    extract_sections,
+    extract_submission_metadata,
+    normalize_text,
+    parse_pdf,
+)
 
 
 def test_normalize_text_preserves_indentation_and_cleans_pdf_artifacts():
@@ -26,6 +33,23 @@ def test_extract_sections_handles_wrapped_and_inline_headings():
 
     assert sections["question"] == "Add two numbers."
     assert sections["student_answer"] == "def add(a, b):\n    return a + b"
+
+
+def test_extract_submission_metadata_from_common_labels():
+    metadata = extract_submission_metadata(
+        "Student Name: Anika Shah | Reg No: 25BCE1234 | Submission Date: 2026-12-15\n"
+        "Total Marks: 8/10\nQ1: 8/10\nQuestion 2 Marks: 5 out of 6"
+    )
+
+    assert metadata["student_name"] == "Anika Shah"
+    assert metadata["registration_number"] == "25BCE1234"
+    assert metadata["submission_date"] == "2026-12-15"
+    assert metadata["document_total_marks"] == "8/10"
+    assert metadata["document_total_score"] == {"awarded": 8.0, "maximum": 10.0}
+    assert metadata["question_marks"] == [
+        {"question": "Q1", "awarded": 8.0, "maximum": 10.0},
+        {"question": "Question 2", "awarded": 5.0, "maximum": 6.0},
+    ]
 
 
 def test_extract_code_from_fenced_answer_and_remove_common_indent():
@@ -64,6 +88,82 @@ def test_parse_pdf_returns_structured_sections_and_code():
     assert result["sections"]["question"] == "Write a function."
     assert result["code_blocks"][0]["language"] == "python"
     assert "def add" in result["code_blocks"][0]["code"]
+
+
+def test_parse_pdf_extracts_metadata_and_code_from_generic_headings():
+    document = fitz.open()
+    page = document.new_page()
+    page.insert_textbox(
+        fitz.Rect(40, 40, 560, 780),
+        "Student Name: Anika Shah | Reg No: 25BCE1234 | Submission Date: 2026-12-15\n"
+        "Total Marks: 8/10\nQ1: 8/10\n\n"
+        "Question: Write a function.\nStudent Code:\n"
+        "def add(a, b):\n    return a + b",
+    )
+    pdf_bytes = document.tobytes()
+    document.close()
+
+    result = parse_pdf(pdf_bytes)
+
+    assert result["submission_metadata"]["student_name"] == "Anika Shah"
+    assert result["submission_metadata"]["question_marks"] == [
+        {"question": "Q1", "awarded": 8.0, "maximum": 10.0}
+    ]
+    assert len(result["code_blocks"]) == 1
+    assert result["code_blocks"][0]["language"] == "python"
+    assert result["code_blocks"][0]["code"] == (
+        "def add(a, b):\n    return a + b"
+    )
+
+
+def test_extract_question_submissions_from_mult_question_lab_layout():
+    text = (
+        "Student Name\nRohan Kulkarni\nRegistration\nNo.\n25BCE1042\n"
+        "Submission\nDate\n23 September 2026\nTotal Marks\n30 Marks (3 Questions)\n"
+        "Question 1: Two Sum\nProblem Statement: Find two indices.\n"
+        "EVALUATION RUBRIC (10 MARKS)\nCriterion\nExpected Details\nMax Marks\n"
+        "4\nCorrectness\nChecks the result.\n3\nTime Complexity\nUse a map.\n"
+        "3\nSpace & Code Quality\nKeep code clear.\n"
+        "REFERENCE SOLUTION\ndef two_sum(nums, target):\n    return [0, 1]\n"
+        "TEST CASES\nVisible Case 1: two_sum([2, 7], 9) → Expected Output: [0, 1]\n"
+        "Hidden Case 1: two_sum([3, 3], 6) → Expected Output: [0, 1]\n"
+        "STUDENT SUBMITTED ANSWER (Q1)\ndef two_sum(nums, target):\n"
+        "    return [0, 1]\n"
+        "Question 2: Is Even\nProblem Statement: Determine parity.\n"
+        "EVALUATION RUBRIC (10 MARKS)\nCriterion\nExpected Details\nMax Marks\n"
+        "10\nCorrectness\nChecks parity.\n"
+        "REFERENCE SOLUTION\ndef is_even(n):\n    return n % 2 == 0\n"
+        "TEST CASES\nVisible Case 1: is_even(4) → Expected Output: True\n"
+        "STUDENT SUBMITTED ANSWER (Q2)\ndef is_even(n):\n"
+        "    return n % 2 == 0"
+    )
+
+    metadata = extract_submission_metadata(text)
+    questions = extract_question_submissions(text)
+
+    assert metadata["student_name"] == "Rohan Kulkarni"
+    assert metadata["registration_number"] == "25BCE1042"
+    assert metadata["submission_date"] == "23 September 2026"
+    assert metadata["document_total_marks"] == "30 Marks (3 Questions)"
+    assert [question["id"] for question in questions] == ["q1", "q2"]
+    assert questions[0]["code"] == (
+        "def two_sum(nums, target):\n    return [0, 1]"
+    )
+    assert questions[0]["test_cases"] == [
+        {
+            "id": "visible-1",
+            "call": "two_sum([2, 7], 9)",
+            "expected": [0, 1],
+            "hidden": False,
+        },
+        {
+            "id": "hidden-2",
+            "call": "two_sum([3, 3], 6)",
+            "expected": [0, 1],
+            "hidden": True,
+        },
+    ]
+    assert "Correctness: 4 marks" in questions[0]["rubric"]
 
 
 def test_parse_pdf_extracts_unfenced_code_from_page_with_repeated_watermark():

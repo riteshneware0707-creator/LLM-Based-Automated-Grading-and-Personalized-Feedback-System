@@ -1,3 +1,4 @@
+import ast
 import re
 import unicodedata
 from collections import Counter
@@ -28,24 +29,33 @@ SECTION_LABELS = {
     "answer_key": ("answer key", "reference answer", "model answer"),
     "student_answer": (
         "student answer",
+        "answer",
         "student submission",
+        "student code",
+        "submitted code",
+        "source code",
         "your answer",
         "your solution",
+        "code solution",
         "solution",
         "submission",
+        "code",
+        "program",
     ),
 }
 _LABEL_PATTERN = re.compile(
     r"^\s*(?:\d+(?:\.\d+)*[.)]?\s*)?"
     r"(question|problem statement|problem|rubric|grading criteria|marking scheme|"
     r"answer key|reference answer|model answer|student answer|student submission|"
-    r"your answer|your solution|solution|submission)\s*:?\s*(.*)$",
+    r"student code|submitted code|source code|your answer|your solution|"
+    r"code solution|solution|submission|answer|code|program)\s*:?\s*(.*)$",
     re.IGNORECASE,
 )
 _WATERMARK_ID_PATTERN = re.compile(r"\d{2}[A-Z]{2,}\d{3,}")
 _CODE_FENCE_PATTERN = re.compile(r"```([^\n`]*)\n?(.*?)```", re.DOTALL)
 _CODE_LABEL_PATTERN = re.compile(
-    r"^\s*(?:student\s+)?(?:code|program|implementation)\s*:?\s*$",
+    r"^\s*(?:(?:student|submitted|source)\s+)?"
+    r"(?:code|program|implementation|solution|answer)\s*:?\s*$",
     re.IGNORECASE,
 )
 
@@ -103,6 +113,238 @@ def extract_sections(text: str) -> dict[str, str]:
         key: "\n".join(lines).strip()
         for key, lines in sections.items()
     }
+
+
+_METADATA_LABELS = (
+    r"student(?:\s+name)?|name\s+of\s+student|candidate\s+name|learner\s+name|"
+    r"registration(?:\s+(?:number|no\.?|#))?|reg(?:istration)?\s*(?:no\.?|number|#)|"
+    r"roll\s*(?:no\.?|number|#)|student\s*id|"
+    r"submission\s*date|date\s+of\s+submission|submitted\s+on|date|"
+    r"total\s*(?:marks?|score)|overall\s*(?:marks?|score)|marks?\s+obtained"
+)
+
+
+def _extract_labeled_value(text: str, labels: str) -> str | None:
+    pattern = re.compile(
+        rf"(?im)(?<![\w])(?:{labels})\s*[:#-]\s*"
+        rf"(?P<value>[^|;,\n]*?)"
+        rf"(?=\s+(?:{_METADATA_LABELS})\s*[:#-]|[|;,\n]|$)"
+    )
+    match = pattern.search(text)
+    if match:
+        value = match.group("value").strip()
+        if value:
+            return value
+
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    for index, line in enumerate(lines):
+        for width in (1, 2):
+            candidate = " ".join(lines[index : index + width])
+            if not re.fullmatch(rf"(?:{labels})\s*:?", candidate, re.IGNORECASE):
+                continue
+            value_index = index + width
+            if value_index < len(lines) and lines[value_index].lower().rstrip(".") in {
+                "no",
+                "number",
+                "date",
+            }:
+                value_index += 1
+            if value_index < len(lines):
+                return lines[value_index]
+    return None
+
+
+def _parse_marks_pair(value: str | None) -> dict[str, float] | None:
+    if not value:
+        return None
+    match = re.search(
+        r"(?P<awarded>\d+(?:\.\d+)?)\s*(?:/|out\s+of)\s*"
+        r"(?P<maximum>\d+(?:\.\d+)?)",
+        value,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    return {
+        "awarded": float(match.group("awarded")),
+        "maximum": float(match.group("maximum")),
+    }
+
+
+def extract_submission_metadata(text: str) -> dict[str, Any]:
+    student_name = _extract_labeled_value(
+        text,
+        r"student(?:\s+name)?|name\s+of\s+student|candidate\s+name|learner\s+name",
+    )
+    registration_number = _extract_labeled_value(
+        text,
+        r"registration(?:\s+(?:number|no\.?|#))?|"
+        r"reg(?:istration)?\s*(?:no\.?|number|#)|roll\s*(?:no\.?|number|#)|student\s*id",
+    )
+    submission_date = _extract_labeled_value(
+        text,
+        r"submission\s*date|date\s+of\s+submission|submitted\s+on|date",
+    )
+    total_marks_text = _extract_labeled_value(
+        text,
+        r"total\s*(?:marks?|score)|overall\s*(?:marks?|score)|marks?\s+obtained",
+    )
+
+    question_marks: list[dict[str, Any]] = []
+    seen_questions: set[str] = set()
+    for line in text.splitlines():
+        question_match = re.search(
+            r"\b(?P<label>(?:question|q)\s*#?\s*[A-Za-z0-9.-]+)\b",
+            line,
+            re.IGNORECASE,
+        )
+        marks = _parse_marks_pair(line)
+        if not question_match or not marks:
+            continue
+        label = re.sub(r"\s+", " ", question_match.group("label").strip())
+        key = label.lower()
+        if key in seen_questions:
+            continue
+        seen_questions.add(key)
+        question_marks.append({"question": label, **marks})
+
+    return {
+        "student_name": student_name,
+        "registration_number": registration_number,
+        "submission_date": submission_date,
+        "document_total_marks": total_marks_text,
+        "document_total_score": _parse_marks_pair(total_marks_text),
+        "question_marks": question_marks,
+    }
+
+
+_QUESTION_HEADER_PATTERN = re.compile(
+    r"^\s*(?P<kind>question|q)\s*(?P<number>\d+)\s*[:.)-]\s*(?P<title>.*?)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_RUBRIC_HEADER_PATTERN = re.compile(
+    r"^\s*(?:evaluation\s+)?(?:rubric|grading\s+criteria)\b.*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_REFERENCE_HEADER_PATTERN = re.compile(
+    r"^\s*(?:reference\s+solution|model\s+answer|answer\s+key)\s*:?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_TEST_HEADER_PATTERN = re.compile(r"^\s*test\s+cases\s*:?\s*$", re.IGNORECASE | re.MULTILINE)
+_STUDENT_CODE_HEADER_PATTERN = re.compile(
+    r"^\s*(?:(?:student|submitted|your)\s+)?"
+    r"(?:(?:submitted)\s+)?(?:answer|solution|code|program)"
+    r"(?:\s*\(\s*q\s*\d+\s*\))?\s*:?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _rubric_text_from_table(text: str) -> str:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    criteria: list[str] = []
+    for index, line in enumerate(lines[:-1]):
+        if not re.fullmatch(r"\d+(?:\.\d+)?", line):
+            continue
+        name = lines[index + 1]
+        if name.lower() in {"criterion", "expected implementation details", "max marks"}:
+            continue
+        criteria.append(f"{name}: {line} marks")
+    return "\n".join(criteria) if criteria else text.strip()
+
+
+def _extract_question_tests(text: str) -> list[dict[str, Any]]:
+    tests: list[dict[str, Any]] = []
+    pattern = re.compile(
+        r"(?i)(visible|hidden)\s+case\s+\d+\s*:\s*(.*?)\s*(?:->|→)\s*"
+        r"expected\s+output\s*:\s*(.+?)\s*$"
+    )
+    for line in text.splitlines():
+        match = pattern.search(line)
+        if not match:
+            continue
+        call = match.group(2).strip()
+        try:
+            expression = ast.parse(call, mode="eval").body
+            expected = ast.literal_eval(match.group(3).strip())
+        except (SyntaxError, ValueError):
+            continue
+        if not isinstance(expression, ast.Call):
+            continue
+        tests.append(
+            {
+                "id": f"{match.group(1).lower()}-{len(tests) + 1}",
+                "call": call,
+                "expected": expected,
+                "hidden": match.group(1).lower() == "hidden",
+            }
+        )
+    return tests
+
+
+def extract_question_submissions(text: str) -> list[dict[str, Any]]:
+    headers = list(_QUESTION_HEADER_PATTERN.finditer(text))
+    questions: list[dict[str, Any]] = []
+    for index, header in enumerate(headers):
+        if (
+            header.group("kind").lower() == "q"
+            and not re.search(r"[A-Za-z]", header.group("title"))
+        ):
+            continue
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(text)
+        block = text[header.end() : end]
+        rubric_match = _RUBRIC_HEADER_PATTERN.search(block)
+        reference_match = _REFERENCE_HEADER_PATTERN.search(block)
+        tests_match = _TEST_HEADER_PATTERN.search(block)
+        student_match = _STUDENT_CODE_HEADER_PATTERN.search(block)
+
+        if not student_match:
+            continue
+
+        prompt_end = rubric_match.start() if rubric_match else student_match.start()
+        prompt = block[:prompt_end].strip()
+        prompt = re.sub(r"(?im)^\s*problem\s+statement\s*:\s*", "", prompt).strip()
+
+        rubric_end = reference_match.start() if reference_match else student_match.start()
+        rubric_source = (
+            block[rubric_match.end() : rubric_end].strip()
+            if rubric_match
+            else ""
+        )
+        rubric = _rubric_text_from_table(rubric_source)
+
+        reference_end = tests_match.start() if tests_match else student_match.start()
+        reference_source = (
+            block[reference_match.end() : reference_end].strip()
+            if reference_match
+            else ""
+        )
+        reference_blocks = extract_code_blocks(reference_source, reference_source)
+        student_source = block[student_match.end() :].strip()
+        student_blocks = extract_code_blocks(student_source, student_source)
+        if not student_blocks:
+            continue
+
+        tests_end = student_match.start()
+        tests_source = (
+            block[tests_match.end() : tests_end].strip()
+            if tests_match
+            else ""
+        )
+        question_number = header.group("number")
+        questions.append(
+            {
+                "id": f"q{question_number}",
+                "title": header.group("title").strip(),
+                "question": prompt,
+                "rubric": rubric,
+                "student_answer": student_source,
+                "code": student_blocks[0]["code"],
+                "language": student_blocks[0]["language"],
+                "reference_code": reference_blocks[0]["code"] if reference_blocks else None,
+                "test_cases": _extract_question_tests(tests_source),
+            }
+        )
+    return questions
 
 
 def _is_watermark_style(line: dict[str, Any], span: dict[str, Any]) -> bool:
@@ -191,11 +433,18 @@ def extract_code_blocks(text: str, answer_text: str | None) -> list[dict[str, st
     lines = source.splitlines()
     for index, line in enumerate(lines):
         if _CODE_LABEL_PATTERN.match(line):
-            code = _dedent_code("\n".join(lines[index + 1 :]))
+            code_source = "\n".join(lines[index + 1 :])
+            detected = _extract_unfenced_code_blocks(code_source)
+            if detected:
+                return detected
+            code = _dedent_code(code_source)
             if code:
                 return [{"language": _guess_language(code), "code": code}]
 
-    if not blocks and answer_text:
+    if answer_text:
+        detected = _extract_unfenced_code_blocks(source)
+        if detected:
+            return detected
         candidate = _dedent_code(answer_text)
         if candidate and _looks_like_code(candidate):
             return [{"language": _guess_language(candidate), "code": candidate}]
@@ -275,18 +524,44 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
     document.close()
 
     raw_text = normalize_text("\n\n".join(page_texts))
+    questions = extract_question_submissions(raw_text)
     sections = extract_sections(raw_text)
-    answer = sections.get("student_answer", "")
-    code_blocks = extract_code_blocks(raw_text, answer)
+    if questions:
+        first_question = questions[0]
+        sections = {
+            "question": first_question["question"],
+            "rubric": first_question["rubric"],
+            "answer_key": "",
+            "student_answer": first_question["student_answer"],
+        }
+        code_blocks = [
+            {
+                "question_id": question["id"],
+                "question_title": question["title"],
+                "language": question["language"],
+                "code": question["code"],
+            }
+            for question in questions
+        ]
+    else:
+        answer = sections.get("student_answer", "")
+        code_source = raw_text
+        if not answer and sections.get("answer_key"):
+            code_source = code_source.replace(sections["answer_key"], "", 1)
+        code_blocks = extract_code_blocks(code_source, answer or None)
+    metadata = extract_submission_metadata(raw_text)
 
     # Module 4: structural evidence for the grading stages. The reference
     # for similarity comes from the answer-key section when it has code.
     static_analysis = None
     if code_blocks:
-        reference_blocks = extract_code_blocks(
-            raw_text, sections.get("answer_key", "")
-        )
-        reference_code = reference_blocks[0]["code"] if reference_blocks else None
+        if questions:
+            reference_code = questions[0]["reference_code"]
+        else:
+            reference_blocks = extract_code_blocks(
+                raw_text, sections.get("answer_key", "")
+            )
+            reference_code = reference_blocks[0]["code"] if reference_blocks else None
         static_analysis = analyze_code(code_blocks[0]["code"], reference_code)
 
     return {
@@ -296,8 +571,10 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             "question": sections.get("question", ""),
             "rubric": sections.get("rubric", ""),
             "answer_key": sections.get("answer_key", ""),
-            "student_answer": answer,
+            "student_answer": sections.get("student_answer", ""),
         },
+        "submission_metadata": metadata,
+        "questions": questions,
         "code_blocks": code_blocks,
         "static_analysis": static_analysis,
         "extracted_text": raw_text,
