@@ -60,6 +60,15 @@ def test_extract_code_from_fenced_answer_and_remove_common_indent():
     assert blocks == [{"language": "python", "code": "def add(a, b):\n    return a + b"}]
 
 
+def test_detects_java_when_pdf_has_stale_python_fence():
+    blocks = extract_code_blocks(
+        "```python\npublic class Main {\n  public static void main(String[] args) {\n    System.out.println(\"ok\");\n  }\n}\n```",
+        "```python\npublic class Main {\n  public static void main(String[] args) {\n    System.out.println(\"ok\");\n  }\n}\n```",
+    )
+
+    assert blocks[0]["language"] == "java"
+
+
 def test_extract_code_prefers_student_answer_over_reference_code():
     text = (
         "Answer Key:\n```python\nreference_solution()\n```\n"
