@@ -1,18 +1,36 @@
 """Modules 7-10: Scoring, Confidence, Feedback, Topic Suggestion."""
 
+import os
+import json
 from typing import Any
 
 from rubric import suggest_topics
 
 
 def score(evaluations: list[dict[str, Any]]) -> dict[str, Any]:
-    """Module 7: weighted total from criterion evaluations."""
-    total = sum(e["marks_awarded"] for e in evaluations)
+    """Module 7: configurable weighted total from criterion evaluations.
+
+    Rubric marks remain the source of truth. Optional per-criterion multipliers
+    can be supplied through ``GRADING_CRITERION_WEIGHTS`` as JSON, e.g.
+    ``{"correctness": 1.2, "style": 0.8}``, while preserving the rubric max.
+    """
+    try:
+        multipliers = json.loads(os.environ.get("GRADING_CRITERION_WEIGHTS", "{}"))
+    except (ValueError, TypeError):
+        multipliers = {}
+    weighted = []
+    for evaluation in evaluations:
+        multiplier = max(0.0, float(multipliers.get(evaluation["criterion_id"], 1.0)))
+        weighted.append((evaluation, multiplier))
+    total = sum(e["marks_awarded"] * multiplier for e, multiplier in weighted)
     maximum = sum(e["max_marks"] for e in evaluations)
+    # Normalize optional multipliers so the score remains on the rubric scale.
+    multiplier_total = sum(e["max_marks"] * multiplier for e, multiplier in weighted)
     return {
-        "total_score": round(total, 1),
+        "total_score": round(maximum * total / multiplier_total, 1) if multiplier_total else 0.0,
         "max_score": round(maximum, 1),
-        "percent": round(100 * total / maximum, 1) if maximum else 0.0,
+        "percent": round(100 * total / multiplier_total, 1) if multiplier_total else 0.0,
+        "scoring_method": "weighted_rubric",
     }
 
 

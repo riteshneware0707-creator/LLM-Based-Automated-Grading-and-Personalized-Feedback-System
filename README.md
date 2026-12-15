@@ -105,4 +105,13 @@ cd backend && python -m pytest -q
 - Scanned PDFs need OCR (not included); selectable-text PDFs only
 - Subprocess sandbox fallback is not a security boundary — use Docker in production
 - SQLite for zero-setup local runs; schema ports to PostgreSQL
-- ChromaDB retrieval deferred until the question bank grows
+- ChromaDB uses a local persistent index by default; configure a durable production volume
+
+## ChromaDB retrieval
+
+ChromaDB is installed as a backend requirement and stores the question-bank
+index persistently under `backend/chroma_data/` by default. Set
+`GRADING_CHROMA_PATH` to a durable volume in production and optionally set
+`GRADING_CHROMA_COLLECTION` to isolate environments. The first semantic query
+may download Chroma's default embedding model; allow network access during
+initialization or use the documented lexical fallback in restricted CI.
