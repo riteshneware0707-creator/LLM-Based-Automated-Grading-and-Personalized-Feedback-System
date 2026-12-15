@@ -111,7 +111,7 @@ h1 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-spacing: 
 }
 .theme-toggle:hover { background: var(--accent-soft); transform: rotate(12deg); }
 .topbar-content {
-  max-width: 1080px; height: 64px; margin: 0 auto; padding: 0 24px;
+  max-width: 980px; height: 56px; margin: 0 auto; padding: 0 24px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -130,8 +130,8 @@ h1 { font-family: "Fraunces", Georgia, serif; font-weight: 600; letter-spacing: 
 .role-switch button.is-active { background: var(--surface); color: var(--accent-strong); box-shadow: var(--shadow-sm); }
 
 /* ---------- Layout / hero ---------- */
-.main-content { width: min(100% - 40px, 980px); margin: 0 auto; padding: 44px 0 36px; }
-.hero { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 28px; align-items: start; margin-bottom: 22px; }
+.main-content { width: min(100% - 40px, 840px); margin: 0 auto; padding: 28px 0 36px; }
+.hero { display: grid; grid-template-columns: 1fr; margin-bottom: 18px; }
 .eyebrow {
   display: inline-flex; align-items: center; gap: 7px; margin: 0 0 14px;
   padding: 5px 11px; border-radius: 999px; background: var(--accent-soft);
@@ -154,7 +154,7 @@ h1 { margin-bottom: 10px; font-size: 34px; line-height: 1.12; color: var(--ink);
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); box-shadow: var(--shadow-sm);
 }
-.upload-card { padding: 22px; }
+.upload-card { padding: 18px; }
 .result-card { overflow: hidden; margin-top: 18px; }
 .card-heading, .result-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .card-heading { margin-bottom: 14px; }
@@ -174,8 +174,8 @@ h1 { margin-bottom: 10px; font-size: 34px; line-height: 1.12; color: var(--ink);
 
 /* ---------- Upload ---------- */
 .drop-zone {
-  width: 100%; min-height: 150px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 8px; padding: 20px;
+  width: 100%; min-height: 118px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; padding: 16px;
   border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm);
   background: var(--surface-muted); cursor: pointer; transition: all .18s ease;
 }

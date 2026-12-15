@@ -72,7 +72,6 @@ function PipelineStepper({ activeStage }) {
               {state === "done" ? <Check size={13} /> : stage.module}
             </span>
             <span className="pipeline-label">{stage.label}</span>
-            <span className="pipeline-detail">{stage.detail}</span>
           </li>
         );
       })}
@@ -185,7 +184,7 @@ function GradeDashboard({ grade, role }) {
             <GraduationCap size={17} /> Grade &amp; feedback
           </h2>
           <p>
-            Graded by Modules 3–10 · {grade.evaluator} evaluator
+            {grade.evaluator} evaluator
             {grade.submission_id ? ` · ${grade.submission_id}` : ""}
           </p>
         </div>
@@ -306,9 +305,8 @@ function ReviewQueue({ items, analytics, onDecide }) {
       <div className="result-heading">
         <div>
           <h2>
-            <AlertTriangle size={17} /> Faculty review queue
+            <AlertTriangle size={17} /> Review
           </h2>
-          <p>Low-confidence gradings from Module 8. Your decisions train Module 12.</p>
         </div>
         <span className="block-count">{items.length} waiting</span>
       </div>
@@ -316,7 +314,7 @@ function ReviewQueue({ items, analytics, onDecide }) {
       {items.length === 0 && (
         <div className="empty-result">
           <strong>All clear.</strong>
-          <span>No submissions are waiting for review. Low-confidence gradings will appear here automatically.</span>
+          <span>No submissions need review.</span>
         </div>
       )}
       <div className="review-list">
@@ -467,8 +465,6 @@ function App() {
             <span className="brand-mark"><GraduationCap size={19} /></span>
             <span>
               <span className="brand-name">Automated Grading</span>
-              <br />
-              <span className="brand-sub">LLM-based assessment pipeline</span>
             </span>
           </div>
           <div className="topbar-actions">
@@ -510,39 +506,6 @@ function App() {
 
       <main className="main-content">
         <section className="hero">
-          <div>
-            <p className="eyebrow"><Sparkles size={11} /> AUTOMATED GRADING PIPELINE</p>
-            <h1>Grade a coding submission, with evidence.</h1>
-            <p className="intro-copy">
-              Upload a submission PDF and the full pipeline runs — extraction,
-              AST analysis, sandboxed test execution, rubric evaluation,
-              confidence checking and personalized feedback.
-            </p>
-            <div className="how-it-works">
-              <div className="how-step">
-                <span className="how-step-icon"><Upload size={15} /></span>
-                <span>
-                  <strong>Upload the PDF</strong>
-                  <span>Question, rubric, answer key and student code are extracted automatically.</span>
-                </span>
-              </div>
-              <div className="how-step">
-                <span className="how-step-icon"><FlaskConical size={15} /></span>
-                <span>
-                  <strong>Evidence, not guesses</strong>
-                  <span>Code is analysed structurally and actually run against test cases before grading.</span>
-                </span>
-              </div>
-              <div className="how-step">
-                <span className="how-step-icon"><MessageSquareText size={15} /></span>
-                <span>
-                  <strong>Feedback students can act on</strong>
-                  <span>Criterion marks, the exact failing test, and practice topics for weak areas.</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
           <section
             className={`upload-card${dragging ? " is-dragging" : ""}`}
             onDragOver={(event) => {
@@ -558,8 +521,7 @@ function App() {
           >
             <div className="card-heading">
               <div>
-                <h2>Submission PDF</h2>
-                <p>PDF only · Maximum file size 20 MB</p>
+                <h2><Upload size={16} /> Submission</h2>
               </div>
               {grade && (
                 <span className="processed-status"><Check size={13} /> Graded</span>
@@ -580,12 +542,12 @@ function App() {
                 )}
               </span>
               <span className="drop-title">
-                {isLoading ? "Running the grading pipeline…" : "Choose a PDF or drag it here"}
+                {isLoading ? "Processing…" : "Choose PDF"}
               </span>
               <span className="drop-hint">
                 {isLoading
                   ? PIPELINE_STAGES[loadingStage].label + " in progress"
-                  : "Graded end to end and stored for faculty review."}
+                  : "PDF · 20 MB maximum"}
               </span>
               <input
                 ref={inputRef}
@@ -622,25 +584,18 @@ function App() {
           </section>
         </section>
 
-        <PipelineStepper activeStage={activeStage} />
+        {(isLoading || grade) && <PipelineStepper activeStage={activeStage} />}
 
         <div ref={gradeRef}>
           {grade && <GradeDashboard grade={grade} role={role} />}
         </div>
 
-        <SectionsPanel sections={result?.sections} />
-
         <section className="result-card">
           <div className="result-heading">
             <div>
-              <h2><Code2 size={17} /> Extracted code</h2>
-              <p>{result ? "The student's code, with Module 4's structural findings." : "Code found in the uploaded PDF will appear here."}</p>
+              <h2><Code2 size={17} /> Code</h2>
+              {result && <p>{result.code_blocks.length} block{result.code_blocks.length === 1 ? "" : "s"}</p>}
             </div>
-            {result && (
-              <span className="block-count">
-                {result.code_blocks.length} {result.code_blocks.length === 1 ? "block" : "blocks"}
-              </span>
-            )}
           </div>
 
           {result ? (
@@ -678,26 +633,16 @@ function App() {
             )
           ) : (
             <div className="empty-result">
-              <span>Upload a PDF to view extracted code and its structural analysis.</span>
+              <span>No code</span>
             </div>
           )}
 
-          {result?.extracted_text && (
-            <details className="source-text">
-              <summary>View extracted document text</summary>
-              <pre>{result.extracted_text}</pre>
-            </details>
-          )}
         </section>
 
         {role === "teacher" && (
           <ReviewQueue items={reviewQueue} analytics={analytics} onDecide={decideReview} />
         )}
 
-        <footer className="page-footer">
-          <span>Automated grading pipeline · Modules 0–12</span>
-          <span>Submissions are stored for review and analytics</span>
-        </footer>
       </main>
     </div>
   );
