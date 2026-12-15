@@ -677,6 +677,12 @@ async def get_analytics() -> dict[str, Any]:
     return storage.analytics()
 
 
+@app.get("/api/calibration-dataset")
+async def get_calibration_dataset() -> list[dict[str, Any]]:
+    """Return faculty-reviewed examples for authorized offline calibration jobs."""
+    return storage.calibration_dataset()
+
+
 # In production (single-service deploy) the built frontend is served by
 # this same app; in local dev the Vite server handles it instead.
 from pathlib import Path
