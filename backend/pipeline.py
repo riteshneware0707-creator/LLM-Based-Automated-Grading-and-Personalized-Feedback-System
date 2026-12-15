@@ -17,6 +17,9 @@ def _grade_one(
     sections = extraction.get("sections", {})
     code_blocks = extraction.get("code_blocks", [])
     code = code_blocks[0]["code"] if code_blocks else ""
+    language = (code_blocks[0].get("language") if code_blocks else None) or (
+        extraction.get("static_analysis") or {}
+    ).get("language")
 
     # Module 3: rubric criteria + question-bank match (test cases, topics)
     criteria = parse_rubric(sections.get("rubric", ""))
@@ -24,8 +27,9 @@ def _grade_one(
 
     # Module 4: static analysis (reuse extraction's analysis when present)
     static_analysis = extraction.get("static_analysis") or (
-        analyze_code(code) if code else None
+        analyze_code(code, language=language) if code else None
     )
+    language = (static_analysis or {}).get("language") or language
 
     # Module 5: sandboxed execution against the matched test cases
     test_cases = (
@@ -33,10 +37,10 @@ def _grade_one(
         if explicit_test_cases is not None
         else (bank_entry or {}).get("test_cases", [])
     )
-    test_summary = run_tests(code, test_cases) if code else {
+    test_summary = run_tests(code, test_cases, language=language) if code else {
         "passed": 0, "total": 0, "pass_rate": None,
         "first_failure": "No code was extracted", "results": [],
-        "runner": "none", "load_error": None,
+        "runner": "none", "load_error": None, "language": language,
     }
 
     # Module 6: rubric evaluation (configured LLM or evidence fallback)
@@ -91,6 +95,7 @@ def _grade_one(
 
     grade = {
         **score_result,
+        "language": language,
         "confidence": confidence["confidence"],
         "needs_faculty_review": confidence["needs_faculty_review"],
         "confidence_reasons": confidence["reasons"],
@@ -123,7 +128,9 @@ def _grade_multiple_questions(
                 {"language": question["language"], "code": question["code"]}
             ],
             "static_analysis": analyze_code(
-                question["code"], question.get("reference_code")
+                question["code"],
+                question.get("reference_code"),
+                language=question.get("language"),
             ),
         }
         result = _grade_one(question_extraction, question.get("test_cases", []))
@@ -189,6 +196,10 @@ def _grade_multiple_questions(
             "none",
         ),
         "load_error": None,
+        "language": next(
+            (result["test_summary"].get("language") for result in question_results),
+            None,
+        ),
     }
     feedback_parts = [
         f"{result['question_label']}: {result['student_feedback']}"
@@ -196,6 +207,7 @@ def _grade_multiple_questions(
     ]
     grade = {
         **score_result,
+        "language": test_summary["language"],
         "confidence": confidence,
         "needs_faculty_review": any(
             result["needs_faculty_review"] for result in question_results

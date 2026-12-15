@@ -12,8 +12,8 @@ feedback, while low-confidence gradings route to a faculty review queue.
 | 1 Input ingestion | PyMuPDF PDF reading with signature/size/encryption checks (`backend/main.py`) |
 | 2 Answer/code extraction | Section detection + code extraction, watermark cleanup |
 | 3 Rubric & reference retrieval | Rubric text → structured criteria; question-bank matching (`backend/rubric.py`, `question_bank.json`) |
-| 4 Static analysis | Python `ast`: syntax, structure, complexity flags, AST similarity (`backend/static_analysis.py`) |
-| 5 Sandboxed execution | Test-case runner; Docker when available, rlimited subprocess fallback (`backend/sandbox.py`) |
+| 4 Static analysis | Python `ast` / C-C++-Java structural pass: syntax, structure, complexity flags, similarity to reference (`backend/static_analysis.py`, `backend/languages.py`) |
+| 5 Sandboxed execution | Test-case runner for Python/C/C++/Java; Docker when available, rlimited subprocess fallback (`backend/sandbox.py`) |
 | 6 LLM evaluation | Local Ollama/Qwen by default; optional OpenAI/Anthropic; deterministic evidence fallback (`backend/evaluation.py`) |
 | 7 Scoring | Weighted rubric totals (`backend/scoring_feedback.py`) |
 | 8 Confidence check | Rule-based flags: evidence disagreement, syntax errors, borderline scores |
@@ -21,6 +21,29 @@ feedback, while low-confidence gradings route to a faculty review queue.
 | 10 Topic suggestion | Weak-topic → practice mapping from the question bank |
 | 11 Storage & analytics | SQLite (PostgreSQL-portable schema): submissions, grades, overrides (`backend/storage.py`) |
 | 12 Continuous learning | Faculty overrides stored and fed back as few-shot calibration examples |
+
+## Supported languages
+
+Submissions may be Python, C, C++ or Java. The language is taken from a
+fenced code block's tag when present (```c++, ```java, ...) and otherwise
+detected from the extracted code (`backend/languages.py`); unfenced code
+in the student-answer section is extracted for all four languages.
+
+Test cases work the same way in every language:
+
+- Call tests — `{"call": "add(2, 3)", "expected": 5}`: the call's return
+  value is compared with `expected`. For C/C++ a harness `main` is
+  generated (a student `main` is renamed out of the way); for Java an
+  unqualified call is resolved against the student's class, static or
+  instance method alike.
+- Program tests — `{"stdin": "2 3\n", "expected": "5"}`: the student's
+  own `main`/script runs with that stdin and its stdout is compared.
+
+Local execution needs the matching toolchain on PATH (`gcc`, `g++`,
+`javac`/`java`); without it, that language's tests report the missing
+compiler instead of failing the student. With Docker, each language runs
+in its own toolchain image (`python:3.12-slim`, `gcc:13`,
+`eclipse-temurin:21-jdk`).
 
 ## Run locally
 
@@ -50,8 +73,7 @@ so keep both terminals running.
 
 ## Try it with sample submissions
 
-Generate two ready-made test PDFs (a correct solution and one with a
-hidden edge-case bug), then upload them in the UI:
+Generate ready-made test PDFs, then upload them in the UI:
 
 ```bash
 cd backend && python ../samples/generate_samples.py   # writes samples/*.pdf
@@ -59,7 +81,11 @@ cd backend && python ../samples/generate_samples.py   # writes samples/*.pdf
 
 Expected results: `sample-calculate-total.pdf` → 10/10;
 `sample-factorial.pdf` → 8.5/10 (hidden `factorial(0)` test fails
-with a recursion error, flagged as a weak topic).
+with a recursion error, flagged as a weak topic);
+`sample-factorial-c.pdf`, `sample-factorial-cpp.pdf` and
+`sample-factorial-java.pdf` → 10/10 each, with the student code left
+unfenced so extraction and language detection are exercised (execution
+needs the matching compiler locally, or Docker).
 
 ## Production deploy (single service)
 
@@ -127,7 +153,7 @@ cd backend && python -m pytest -q
 
 ## Known MVP limits
 
-- Python submissions only (Tree-sitter multi-language is phase 2)
+- Python, C, C++ and Java submissions; other languages are extracted and labelled but not analysed or executed
 - Scanned PDFs need OCR (not included); selectable-text PDFs only
 - Subprocess sandbox fallback is not a security boundary — use Docker in production
 - SQLite for zero-setup local runs; schema ports to PostgreSQL

@@ -1,4 +1,4 @@
-"""Generate two sample submission PDFs for testing the grading pipeline.
+"""Generate sample submission PDFs for testing the grading pipeline.
 
 Run with the backend virtualenv (needs PyMuPDF):
     cd backend && python ../samples/generate_samples.py
@@ -7,6 +7,12 @@ Writes:
     samples/sample-calculate-total.pdf  -> expected grade 10/10
     samples/sample-factorial.pdf        -> expected grade 8.5/10
         (hidden factorial(0) test fails: base case checks n == 1)
+    samples/sample-factorial-c.pdf      -> expected grade 10/10
+    samples/sample-factorial-cpp.pdf    -> expected grade 10/10
+    samples/sample-factorial-java.pdf   -> expected grade 10/10
+        (C/C++/Java samples leave the student code unfenced, like an
+        exam answer, so extraction and language detection are exercised;
+        execution needs gcc/g++/javac locally or Docker)
 """
 
 from pathlib import Path
@@ -16,7 +22,8 @@ import fitz
 OUT = Path(__file__).resolve().parent
 
 
-def build(filename, question, rubric_lines, answer_key, student_code, explanation):
+def build(filename, question, rubric_lines, answer_key, student_code, explanation,
+          language="python", fence_student=True):
     doc = fitz.open()
     page = doc.new_page(width=595, height=842)  # A4
     width, margin = 595, 56
@@ -62,12 +69,15 @@ def build(filename, question, rubric_lines, answer_key, student_code, explanatio
         text(line, dy=16)
 
     heading("Answer Key")
-    for line in ["```python", *answer_key, "```"]:
+    for line in [f"```{language}", *answer_key, "```"]:
         text(line, size=10.5, dy=14, font="cour")
     y += 4
 
     heading("Student Answer")
-    for line in ["```python", *student_code, "```"]:
+    student_lines = (
+        [f"```{language}", *student_code, "```"] if fence_student else student_code
+    )
+    for line in student_lines:
         text(line, size=10.5, dy=14, font="cour")
     y += 6
     wrap(explanation)
@@ -139,4 +149,120 @@ build(
     "Explanation: I used recursion. The base case returns 1 when n reaches "
     "1, and each call multiplies n by the factorial of n - 1 until the base "
     "case is reached.",
+)
+
+
+FACTORIAL_QUESTION = (
+    "Write a {language} function factorial(n) that returns the factorial "
+    "of a non-negative integer n. The factorial of n is the product of "
+    "all positive integers less than or equal to n. By definition, "
+    "factorial(0) = 1. Your solution must handle n = 0 correctly and "
+    "work for values of n up to 10."
+)
+FACTORIAL_RUBRIC = RUBRIC_TAIL + [
+    "Logic and structure: 3 marks - correct recursive logic with a proper base case",
+    "Code quality: 2 marks - clear naming, no unused variables, readable structure",
+]
+FACTORIAL_EXPLANATION = (
+    "Explanation: I used recursion. The base case returns 1 when n is 0 "
+    "or 1, and each call multiplies n by the factorial of n - 1 until "
+    "the base case is reached."
+)
+
+build(
+    "sample-factorial-c.pdf",
+    FACTORIAL_QUESTION.format(language="C"),
+    FACTORIAL_RUBRIC,
+    [
+        "int factorial(int n) {",
+        "    if (n <= 1) {",
+        "        return 1;",
+        "    }",
+        "    return n * factorial(n - 1);",
+        "}",
+    ],
+    [
+        "#include <stdio.h>",
+        "",
+        "int factorial(int n) {",
+        "    if (n <= 1) {",
+        "        return 1;",
+        "    }",
+        "    return n * factorial(n - 1);",
+        "}",
+        "",
+        "int main(void) {",
+        '    printf("%d\\n", factorial(5));',
+        "    return 0;",
+        "}",
+    ],
+    FACTORIAL_EXPLANATION,
+    language="c",
+    fence_student=False,
+)
+
+build(
+    "sample-factorial-cpp.pdf",
+    FACTORIAL_QUESTION.format(language="C++"),
+    FACTORIAL_RUBRIC,
+    [
+        "int factorial(int n) {",
+        "    if (n <= 1) {",
+        "        return 1;",
+        "    }",
+        "    return n * factorial(n - 1);",
+        "}",
+    ],
+    [
+        "#include <iostream>",
+        "using namespace std;",
+        "",
+        "int factorial(int n) {",
+        "    if (n <= 1) {",
+        "        return 1;",
+        "    }",
+        "    return n * factorial(n - 1);",
+        "}",
+        "",
+        "int main() {",
+        "    cout << factorial(5) << endl;",
+        "    return 0;",
+        "}",
+    ],
+    FACTORIAL_EXPLANATION,
+    language="cpp",
+    fence_student=False,
+)
+
+build(
+    "sample-factorial-java.pdf",
+    FACTORIAL_QUESTION.format(language="Java"),
+    FACTORIAL_RUBRIC,
+    [
+        "public class Main {",
+        "    public static int factorial(int n) {",
+        "        if (n <= 1) {",
+        "            return 1;",
+        "        }",
+        "        return n * factorial(n - 1);",
+        "    }",
+        "}",
+    ],
+    [
+        "public class Main {",
+        "    public static int factorial(int n) {",
+        "        if (n <= 1) {",
+        "            return 1;",
+        "        }",
+        "        return n * factorial(n - 1);",
+        "    }",
+        "",
+        "    public static void main(String[] args) {",
+        "        System.out.println(factorial(5));",
+        "    }",
+        "}",
+    ],
+    FACTORIAL_EXPLANATION,
+    language="java",
+    fence_student=False,
 )
