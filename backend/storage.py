@@ -167,6 +167,32 @@ def few_shot_examples(limit: int = 3) -> list[dict[str, Any]]:
     return examples
 
 
+def calibration_dataset() -> list[dict[str, Any]]:
+    """Export faculty-reviewed examples for offline calibration/retraining."""
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT o.action, o.corrected_score, o.note, s.question_id, "
+            "s.extraction_json, s.grade_json, o.created_at "
+            "FROM faculty_overrides o JOIN submissions s ON s.id = o.submission_id "
+            "ORDER BY o.created_at ASC"
+        ).fetchall()
+    dataset = []
+    for row in rows:
+        extraction = json.loads(row["extraction_json"] or "{}")
+        grade = json.loads(row["grade_json"] or "{}")
+        dataset.append({
+            "question_id": row["question_id"],
+            "question": extraction.get("sections", {}).get("question", ""),
+            "student_answer": extraction.get("sections", {}).get("student_answer", ""),
+            "system_grade": grade.get("total_score"),
+            "faculty_action": row["action"],
+            "corrected_score": row["corrected_score"],
+            "note": row["note"],
+            "created_at": row["created_at"],
+        })
+    return dataset
+
+
 def class_stats(question_id: str | None) -> dict[str, Any]:
     if not question_id:
         return {"submissions": 0}

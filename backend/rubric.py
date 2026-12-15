@@ -96,10 +96,10 @@ def _lexical_score_for_guard(query: str, entry: dict[str, Any]) -> float:
 def suggest_topics(
     weak_topics: list[str], bank_entry: dict[str, Any] | None
 ) -> list[dict[str, str]]:
-    """Module 10 (MVP): map weak topics to practice suggestions."""
+    """Map weak topics to curated practice suggestions with stable metadata."""
     suggestions: list[dict[str, str]] = []
     bank_topics = (bank_entry or {}).get("topics", {})
     for topic in weak_topics:
         suggestion = bank_topics.get(topic) or f"Practice: targeted exercises on {topic.lower()}"
-        suggestions.append({"topic": topic, "suggestion": suggestion})
+        suggestions.append({"topic": topic, "suggestion": suggestion, "source": "question_bank"})
     return suggestions
