@@ -23,7 +23,7 @@ def confidence_check(
     static_analysis: dict[str, Any] | None,
     sections: dict[str, str],
 ) -> dict[str, Any]:
-    """Module 8 (rule-based MVP): flag gradings a human should review.
+    """Module 8 (rule-based MVP): flag gradings a human should also review.
 
     Rules instead of logprob sampling: they are provider-independent,
     free, and explainable to faculty. Borderline/disagreement cases are
