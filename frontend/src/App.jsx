@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, GraduationCap, Moon, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
+import { CheckCircle2, Code2, Moon, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
 import { PIPELINE_STAGES } from "./contracts";
 import UploadCard from "./components/UploadCard";
 import PipelineProgress from "./components/PipelineProgress";
@@ -29,14 +29,25 @@ export default function App() {
   const [analytics, setAnalytics] = useState(null);
   const [toast, setToast] = useState(null);
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light");
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const resultsRef = useRef(null);
+  const themeMenuRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem("grading-theme", theme); } catch { /* private mode */ }
     document.querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#1b1611" : "#f6f1e7");
+      ?.setAttribute("content", theme === "dark" ? "#0f0f10" : theme === "exam" ? "#FFF6E5" : "#f6f1e7");
   }, [theme]);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return undefined;
+    const close = (event) => {
+      if (!themeMenuRef.current?.contains(event.target)) setThemeMenuOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [themeMenuOpen]);
 
   // Stage label is cosmetic until the backend streams real progress.
   useEffect(() => {
@@ -114,14 +125,24 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <span className="brand-mark"><GraduationCap size={20} /></span>
+            <span className="brand-mark" aria-label="Programming code"><Code2 size={21} /></span>
             <span className="brand-name">Automated Grading</span>
           </div>
           <div className="topbar-actions">
-            <button type="button" className="icon-btn round" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
-              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
-            </button>
+            <div className="theme-picker" ref={themeMenuRef}>
+              {theme === "dark" ? <Moon size={16} /> : theme === "exam" ? <Target size={16} /> : <Sun size={16} />}
+              <button type="button" className="theme-trigger" onClick={() => setThemeMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={themeMenuOpen}>
+                {theme === "exam" ? "Exam Hall" : theme[0].toUpperCase() + theme.slice(1)}
+              </button>
+              {themeMenuOpen && <div className="theme-menu" role="menu">
+                {["light", "dark", "exam"].map((option) => (
+                  <button key={option} type="button" role="menuitem" className={theme === option ? "is-selected" : ""}
+                    onClick={() => { setTheme(option); setThemeMenuOpen(false); }}>
+                    {option === "exam" ? "Exam Hall" : option[0].toUpperCase() + option.slice(1)}
+                  </button>
+                ))}
+              </div>}
+            </div>
             <div className="segmented" role="tablist" aria-label="View as">
               {["student", "teacher"].map((r) => (
                 <button key={r} type="button" role="tab" aria-selected={role === r}
@@ -165,8 +186,8 @@ export default function App() {
         )}
 
         {showGrader && (
-          <div className={`workspace${result ? " has-result" : ""}`}>
-            <aside className="side" ref={resultsRef}>
+          <div className={`workspace${result ? " has-result result-ready" : ""}${isLoading ? " is-processing" : ""}`}>
+            <aside className="side workflow-step" ref={resultsRef}>
               <UploadCard isLoading={isLoading} stageLabel={PIPELINE_STAGES[stage].label + "…"}
                 error={error} result={result} graded={Boolean(grade)} onFile={processFile} onClear={clearFile} />
               {isLoading && <PipelineProgress activeStage={stage} />}
@@ -174,7 +195,11 @@ export default function App() {
             </aside>
 
             {result && (
-              <div className="content">
+              <div className="content results-content" aria-live="polite">
+                <div className="result-transition" role="status">
+                  <span className="result-transition-icon"><CheckCircle2 size={17} /></span>
+                  <span><strong>Assessment complete</strong><small>Your submission has been reviewed and the results are ready.</small></span>
+                </div>
                 <SubmissionDetails metadata={result.submission_metadata} />
                 {blocks.length === 0 ? (
                   <div className="card empty">

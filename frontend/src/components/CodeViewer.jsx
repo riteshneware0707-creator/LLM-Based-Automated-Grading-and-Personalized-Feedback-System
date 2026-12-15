@@ -7,7 +7,9 @@ const KEYWORDS = /\b(?:and|as|assert|break|case|class|const|continue|def|default
 const TYPES = /\b(?:bool|boolean|char|double|float|int|long|short|string|String|uint|unsigned|vector|void)\b/;
 
 function tokenise(line) {
-  const pattern = /(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\/\/.*|#.*|\/\*.*?\*\/|\b\w+\b|\d+(?:\.\d+)?)/g;
+  // Keep punctuation as tokens too, so PDF-extracted code remains visually
+  // faithful: braces, parentheses, semicolons and operators must not vanish.
+  const pattern = /(\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\/\/.*|#.*|\/\*.*?\*\/|\b\w+\b|\d+(?:\.\d+)?|[^\s\w])/g;
   const parts = [];
   let last = 0;
   for (const match of line.matchAll(pattern)) {
@@ -22,6 +24,7 @@ function tokenise(line) {
     else if (KEYWORDS.test(value)) kind = "keyword";
     else if (/^[A-Za-z_]\w*$/.test(value) && /^\s*\(/.test(line.slice(start + value.length))) kind = "function";
     else if (/^[A-Za-z_]\w*$/.test(value) && /\s*\./.test(line.slice(start + value.length))) kind = "property";
+    else if (/^[{}()[\];,.=:+*/<>!-]$/.test(value)) kind = "punctuation";
     parts.push(<span className={`syntax-${kind}`} key={`${start}-${value}`}>{value}</span>);
     last = start + value.length;
   }
