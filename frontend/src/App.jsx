@@ -197,6 +197,18 @@ function CodeAssessment({ grade, title }) {
           )}
         </article>
       ))}
+      <div className="question-feedback">
+        <strong>Feedback</strong>
+        <p>{grade.student_feedback}</p>
+      </div>
+      {grade.weak_topics?.length > 0 && (
+        <div className="question-practice">
+          <strong><Target size={13} /> Practice next</strong>
+          {grade.weak_topics.map((item) => (
+            <p key={item.topic}><b>{item.topic}:</b> {item.suggestion}</p>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -229,9 +241,10 @@ function ScoreRing({ percent, total, max }) {
   );
 }
 
-function GradeDashboard({ grade, role }) {
+function GradeDashboard({ grade, role, feedbackInline }) {
   const percent = Math.round((grade.total_score / grade.max_score) * 100);
   const confidencePct = Math.round(grade.confidence * 100);
+  const hasQuestionResults = grade.question_results?.length > 0;
   return (
     <section className="result-card">
       <div className="result-heading">
@@ -287,18 +300,19 @@ function GradeDashboard({ grade, role }) {
         </div>
       </div>
 
-      <div className="feedback-block">
-        <div className="feedback-card">
-          <h3><MessageSquareText size={15} /> Feedback for the student</h3>
-          <p>{grade.student_feedback}</p>
-        </div>
-        {role === "teacher" && grade.teacher_summary && (
+      {!feedbackInline && (
+        <div className="feedback-block">
+          <div className="feedback-card">
+            <h3><MessageSquareText size={15} /> Feedback for the student</h3>
+            <p>{grade.student_feedback}</p>
+          </div>
+          {role === "teacher" && grade.teacher_summary && (
           <div className="feedback-card" style={{ marginTop: 12, borderLeftColor: "var(--olive)" }}>
             <h3><BarChart3 size={15} /> Class insight</h3>
             <p>{grade.teacher_summary}</p>
           </div>
-        )}
-        {grade.weak_topics?.length > 0 && (
+          )}
+          {grade.weak_topics?.length > 0 && (
           <>
             <h3><Target size={15} /> Practice next</h3>
             <div className="topic-grid">
@@ -310,8 +324,17 @@ function GradeDashboard({ grade, role }) {
               ))}
             </div>
           </>
-        )}
-      </div>
+          )}
+        </div>
+      )}
+      {feedbackInline && role === "teacher" && !hasQuestionResults && grade.teacher_summary && (
+        <div className="feedback-block">
+          <div className="feedback-card" style={{ borderLeftColor: "var(--olive)" }}>
+            <h3><BarChart3 size={15} /> Class insight</h3>
+            <p>{grade.teacher_summary}</p>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -639,6 +662,9 @@ function App() {
                       {block.question_title && (
                         <h3>{block.question_id?.toUpperCase()}: {block.question_title}</h3>
                       )}
+                      {block.question_text && (
+                        <p className="question-prompt">{block.question_text}</p>
+                      )}
                       <article className="code-block">
                         <div className="code-language"><Code2 size={12} /> {block.language}</div>
                         <Editor
@@ -686,7 +712,13 @@ function App() {
         </section>
 
         <div ref={gradeRef}>
-          {grade && <GradeDashboard grade={grade} role={role} />}
+          {grade && (
+            <GradeDashboard
+              grade={grade}
+              role={role}
+              feedbackInline={result?.code_blocks?.length > 0}
+            />
+          )}
         </div>
 
         {role === "teacher" && (
