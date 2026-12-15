@@ -134,7 +134,7 @@ def test_feedback_mentions_edge_case_for_buggy():
 
 
 def test_pipeline_grades_each_question_and_combines_scores(monkeypatch):
-    def fake_run_tests(code, test_cases):
+    def fake_run_tests(code, test_cases, language=None):
         return {
             "passed": len(test_cases),
             "total": len(test_cases),

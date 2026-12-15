@@ -84,7 +84,7 @@ class EvidenceEvaluator:
                     errors.append("No conditional handling detected — edge cases are likely unhandled.")
                 if not analysis.get("has_loop") and "sum(" not in code:
                     errors.append("No loop or aggregation detected for a summation task.")
-                justification = "Structure compared against the reference solution's AST."
+                justification = "Structure compared against the reference solution."
             else:  # code quality / style / other criteria
                 fraction = 1.0
                 if "unused_variables" in flags:
@@ -140,8 +140,8 @@ Question:
 Rubric:
 {rubric_lines}
 
-Student code:
-```python
+Student code ({(static_analysis or {}).get("language") or "python"}):
+```{(static_analysis or {}).get("language") or "python"}
 {code}
 ```
 

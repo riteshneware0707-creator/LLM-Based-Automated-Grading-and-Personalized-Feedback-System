@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from languages import detect_language, normalize_language
 from sandbox import SandboxUnavailableError
 import storage
 from pipeline import grade_extraction
@@ -273,13 +274,35 @@ def _extract_question_tests(text: str) -> list[dict[str, Any]]:
         if not match:
             continue
         call = match.group(2).strip()
+        expected_text = match.group(3).strip()
         try:
             expression = ast.parse(call, mode="eval").body
-            expected = ast.literal_eval(match.group(3).strip())
+            if not isinstance(expression, ast.Call):
+                continue
+        except SyntaxError:
+            # C/C++/Java calls such as Solution.add(2, 3) or new
+            # Solution().add(2, 3) are not Python expressions.
+            if not re.fullmatch(
+                r"(?:new\s+)?[\w.]+(?:\s*\(\s*\))?(?:\s*\.\s*\w+)?\s*\(.*\)",
+                call,
+                re.DOTALL,
+            ):
+                continue
+        try:
+            expected = ast.literal_eval(expected_text)
         except (SyntaxError, ValueError):
-            continue
-        if not isinstance(expression, ast.Call):
-            continue
+            # JSON/C-family literals: true/false/null and quoted strings.
+            lowered = expected_text.lower()
+            if lowered in {"true", "false"}:
+                expected = lowered == "true"
+            elif lowered in {"null", "none", "nullptr"}:
+                expected = None
+            elif re.fullmatch(r"-?\d+(?:\.\d+)?", expected_text):
+                expected = float(expected_text) if "." in expected_text else int(expected_text)
+            elif len(expected_text) >= 2 and expected_text[0] == expected_text[-1] and expected_text[0] in "\"'":
+                expected = expected_text[1:-1]
+            else:
+                expected = expected_text
         tests.append(
             {
                 "id": f"{match.group(1).lower()}-{len(tests) + 1}",
@@ -435,7 +458,13 @@ def extract_code_blocks(text: str, answer_text: str | None) -> list[dict[str, st
     for match in _CODE_FENCE_PATTERN.finditer(source):
         code = _dedent_code(normalize_text(match.group(2)))
         if code:
-            blocks.append({"language": match.group(1).strip() or "text", "code": code})
+            tag = match.group(1).strip().lower()
+            # An explicit supported tag wins (c++ -> cpp); an absent or
+            # generic tag falls back to detecting from the code itself.
+            language = normalize_language(tag) or (
+                detect_language(code) if tag in {"", "text"} else tag
+            )
+            blocks.append({"language": language, "code": code})
 
     if blocks:
         return blocks
@@ -462,35 +491,73 @@ def extract_code_blocks(text: str, answer_text: str | None) -> list[dict[str, st
     return _extract_unfenced_code_blocks(source if answer_text else text)
 
 
+# Line shapes shared by the supported languages (Python, C, C++, Java).
+# Used to pull unfenced code out of PDF text without swallowing prose:
+# every pattern needs a code-only marker (braces, semicolons, a keyword
+# declaration, a preprocessor line, ...), not just English words.
+_CODE_LINE_PATTERNS = (
+    # Comments (all supported languages)
+    r"^(?://|/\*|\*|#).*$",
+    # Python
+    r"^(?:def|class|import|from|return|if|elif|else|for|while|print|try|except|finally|with|lambda|pass|raise|yield|assert|del|global|nonlocal)\b.*[:=(\[]?\s*$",
+    r"^(?:def|class)\s+\w+.*:\s*$",
+    r"^(?:if|elif|for|while|else|try|except|finally|with)\b.*:\s*$",
+    r"^[\w.\[\]]+\s*(?:[+\-*/%&|^]=|=)\s*\S.*$",
+    r"^[\w.]+\s*\(.*\)\s*$",
+    # Preprocessor / includes / Java package & imports / C++ using
+    r"^#\s*(?:include|define|ifdef|ifndef|endif|pragma)\b",
+    r"^(?:package|import)\s+[\w.*]+\s*;$",
+    r"^using\s+(?:namespace\s+)?[\w:]+\s*;$",
+    # Type / class / function declarations (C, C++, Java)
+    r"^(?:public|private|protected|static|final|abstract|virtual|inline|const|constexpr|unsigned|signed|long|short|volatile|extern|synchronized|native|transient|friend|explicit|override|noexcept)\b.*[;{]\s*$",
+    r"^(?:class|struct|union|enum|interface|namespace|template)\b.*[{;]?\s*$",
+    r"^(?:void|int|double|float|char|bool|boolean|byte|short|long|String|auto|size_t|uint\w*|int\w+_t|vector|map|set|pair|queue|stack|unordered_map|unordered_set|list|deque)\b[\w\s*&<>\[\],:]*[=;({]",
+    r"^[\w:.\[\]]+\s*(?:<<|>>).+;\s*$",
+    r"^(?:[\w:*&<>]+\s+)+[A-Za-z_]\w*\s*\([^;{}]*\)\s*(?:const\s*)?[{;]?\s*$",
+    r"^(?:public|private|protected)\s*:\s*$",
+    r"^@\w+(?:\([^)]*\))?\s*$",
+    # Statements
+    r"^(?:return|break|continue|throw|throws|goto)\b.*;\s*$",
+    r"^(?:if|else\s+if|for|while|do|switch|catch)\s*\(.*\)\s*\{?\s*$",
+    r"^else\s*\{?\s*$",
+    r"^(?:case\s+.+|default)\s*:\s*$",
+    r"^(?:System\s*\.\s*out|printf|scanf|fprintf|sprintf|puts|cout|cin|cerr|print|println)\b.*;\s*$",
+    r"^[\w.\[\]]+\s*(?:\+\+|--|[+\-*/%&|^]?=|<<|>>)\s*.+;\s*$",
+    r"^(?:[\w.]+\s*)?(?:\+\+|--)\s*[\w.\[\]]+\s*;\s*$",
+    r"^[\w.]+\s*\([^;{}]*\)\s*;\s*$",
+    r"^\w+(?:\s*\[[^\]]*\])?\s+\w+(?:\s*\[[^\]]*\])?\s*(?:=[^;]*)?;\s*$",
+    # Closers / continuations
+    r"^[{}()[\].,;]+$",
+    r"^\}\s*(?:else|while|catch|finally)\b.*$",
+    r"^[+\-*/%<>=!&|?:.,].*",
+)
+
+
 def _looks_like_code(text: str) -> bool:
-    indicators = (
-        r"^\s*(?:def|class|import|from|return|if|for|while|print)\b",
-        r"^\s*#include\b",
-        r"^\s*(?:const|let|var|function)\b",
-        r"\w+\s*\([^)]*\)\s*[{:]",
-        r"^\s*\w+\s*=\s*[^=]",
+    if detect_language(text) != "text":
+        return True
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return False
+    code_lines = sum(
+        1
+        for line in lines
+        if any(re.match(pattern, line) for pattern in _CODE_LINE_PATTERNS)
     )
-    return any(re.search(pattern, text, re.MULTILINE) for pattern in indicators)
+    # A block is code when most of it is code-shaped; a lone English
+    # sentence mentioning e.g. "return" must not qualify.
+    return code_lines >= max(1, (len(lines) + 1) // 2)
 
 
 def _is_code_line(line: str) -> bool:
     stripped = line.strip()
     if not stripped:
         return False
-    return _looks_like_code(stripped) or bool(
-        re.match(r"^(?:[{}()[\].,]|[+\-*/%]=|#include\b)", stripped)
-        or re.search(r"(?:[+\-*/%]=|==|!=|<=|>=|->|=>|[{};])", stripped)
-    )
+    return any(re.match(pattern, stripped) for pattern in _CODE_LINE_PATTERNS)
 
 
 def _guess_language(code: str) -> str:
-    if re.search(r"^\s*(?:def |class |import |from |return\b|elif\b|None\b)", code, re.MULTILINE):
-        return "python"
-    if re.search(r"^\s*#include\b", code, re.MULTILINE):
-        return "cpp"
-    if re.search(r"^\s*(?:const|let|var|function)\b", code, re.MULTILINE):
-        return "javascript"
-    return "text"
+    return detect_language(code)
 
 
 def _extract_unfenced_code_blocks(text: str) -> list[dict[str, str]]:
@@ -573,7 +640,11 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
                 raw_text, sections.get("answer_key", "")
             )
             reference_code = reference_blocks[0]["code"] if reference_blocks else None
-        static_analysis = analyze_code(code_blocks[0]["code"], reference_code)
+        static_analysis = analyze_code(
+            code_blocks[0]["code"],
+            reference_code,
+            language=code_blocks[0].get("language"),
+        )
 
     return {
         "filename": "",
@@ -605,12 +676,13 @@ async def health() -> dict[str, str]:
 class AnalyzeRequest(BaseModel):
     code: str
     reference_code: str | None = None
+    language: str | None = None
 
 
 @app.post("/api/analyze")
 async def analyze(request: AnalyzeRequest) -> dict[str, Any]:
     """Module 4 standalone endpoint: structural analysis of one code block."""
-    return analyze_code(request.code, request.reference_code)
+    return analyze_code(request.code, request.reference_code, language=request.language)
 
 
 @app.post("/api/extract")
