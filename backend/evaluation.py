@@ -12,7 +12,7 @@ Two evaluators behind one contract (criterion-wise marks + errors):
   flags. It is labeled "evidence" in results so nobody mistakes it for
   an LLM grade.
 
-Set GRADING_LLM_PROVIDER=openai|anthropic|evidence to force a provider.
+Set GRADING_LLM_PROVIDER=ollama|openai|anthropic|evidence to force a provider.
 """
 
 import json
@@ -164,6 +164,28 @@ class LLMEvaluator:
         self.api_key = api_key
 
     def _call(self, prompt: str) -> str:
+        if self.provider == "ollama":
+            base_url = os.environ.get(
+                "OLLAMA_BASE_URL", "http://localhost:11434"
+            ).rstrip("/")
+            request = urllib.request.Request(
+                f"{base_url}/api/generate",
+                data=json.dumps(
+                    {
+                        "model": os.environ.get(
+                            "OLLAMA_MODEL", "qwen2.5-coder:7b"
+                        ),
+                        "prompt": prompt,
+                        "format": "json",
+                        "stream": False,
+                        "options": {"temperature": 0},
+                    }
+                ).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(request, timeout=300) as response:
+                payload = json.load(response)
+            return payload["response"]
         if self.provider == "openai":
             request = urllib.request.Request(
                 "https://api.openai.com/v1/chat/completions",
@@ -187,7 +209,7 @@ class LLMEvaluator:
             "https://api.anthropic.com/v1/messages",
             data=json.dumps(
                 {
-                    "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5"),
+                    "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
                     "max_tokens": 1500,
                     "temperature": 0,
                     "messages": [{"role": "user", "content": prompt}],
@@ -252,6 +274,8 @@ def get_evaluator() -> Any:
     forced = os.environ.get("GRADING_LLM_PROVIDER", "").lower()
     if forced == "evidence":
         return EvidenceEvaluator()
+    if forced == "ollama":
+        return LLMEvaluator("ollama", "")
     if forced == "openai" or (not forced and os.environ.get("OPENAI_API_KEY")):
         key = os.environ.get("OPENAI_API_KEY")
         if key:
@@ -260,4 +284,4 @@ def get_evaluator() -> Any:
         key = os.environ.get("ANTHROPIC_API_KEY")
         if key:
             return LLMEvaluator("anthropic", key)
-    return EvidenceEvaluator()
+    return LLMEvaluator("ollama", "")

@@ -39,7 +39,7 @@ def _grade_one(
         "runner": "none", "load_error": None,
     }
 
-    # Module 6: rubric evaluation (LLM when a key is configured)
+    # Module 6: rubric evaluation (configured LLM or evidence fallback)
     evaluator = get_evaluator()
     evaluator_name = getattr(evaluator, "name", "evidence")
     try:

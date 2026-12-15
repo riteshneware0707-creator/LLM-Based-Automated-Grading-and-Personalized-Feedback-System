@@ -2,13 +2,15 @@
 
 import os
 
+import pytest
+
 os.environ.setdefault("GRADING_DB_PATH", "/tmp/test-grading.db")
 os.environ.setdefault("GRADING_LLM_PROVIDER", "evidence")
 
 from pipeline import grade_extraction
 import pipeline
 from rubric import parse_rubric
-from sandbox import run_tests
+from sandbox import SandboxUnavailableError, run_tests
 
 QUESTION = (
     "Write a function calculate_total(items) that returns the sum of all "
@@ -62,6 +64,48 @@ def test_sandbox_timeout():
     )
     assert summary["passed"] == 0
     assert summary["load_error"] == "timeout"
+
+
+def test_required_docker_fails_closed_even_when_fallback_is_requested(monkeypatch):
+    monkeypatch.setenv("GRADING_REQUIRE_DOCKER", "true")
+    monkeypatch.setattr("sandbox.docker_available", lambda: False)
+
+    with pytest.raises(SandboxUnavailableError, match="Docker is required"):
+        run_tests(
+            CORRECT,
+            [{"id": "t1", "call": "calculate_total([100, 50])", "expected": 135.0}],
+            use_docker=False,
+        )
+
+
+def test_required_docker_uses_docker_when_available(monkeypatch):
+    monkeypatch.setenv("GRADING_REQUIRE_DOCKER", "true")
+    monkeypatch.setattr("sandbox.docker_available", lambda: True)
+    monkeypatch.setattr(
+        "sandbox._run_docker",
+        lambda code, tests, timeout_s: {
+            "payload": {
+                "load_error": None,
+                "results": [{"id": "t1", "value": 135.0, "error": None}],
+            },
+            "elapsed_ms": 1,
+            "timed_out": False,
+        },
+    )
+
+    def fail_if_subprocess_is_used(*args):
+        raise AssertionError("subprocess fallback used")
+
+    monkeypatch.setattr("sandbox._run_subprocess", fail_if_subprocess_is_used)
+
+    summary = run_tests(
+        CORRECT,
+        [{"id": "t1", "call": "calculate_total([100, 50])", "expected": 135.0}],
+        use_docker=False,
+    )
+
+    assert summary["runner"] == "docker"
+    assert summary["passed"] == 1
 
 
 def test_pipeline_scores_ordering_matches_human_marks():
