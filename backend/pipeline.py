@@ -10,7 +10,10 @@ from scoring_feedback import confidence_check, generate_feedback, score
 from static_analysis import analyze_code
 
 
-def grade_extraction(extraction: dict[str, Any], filename: str = "") -> dict[str, Any]:
+def _grade_one(
+    extraction: dict[str, Any],
+    explicit_test_cases: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     sections = extraction.get("sections", {})
     code_blocks = extraction.get("code_blocks", [])
     code = code_blocks[0]["code"] if code_blocks else ""
@@ -25,7 +28,11 @@ def grade_extraction(extraction: dict[str, Any], filename: str = "") -> dict[str
     )
 
     # Module 5: sandboxed execution against the matched test cases
-    test_cases = (bank_entry or {}).get("test_cases", [])
+    test_cases = (
+        explicit_test_cases
+        if explicit_test_cases is not None
+        else (bank_entry or {}).get("test_cases", [])
+    )
     test_summary = run_tests(code, test_cases) if code else {
         "passed": 0, "total": 0, "pass_rate": None,
         "first_failure": "No code was extracted", "results": [],
@@ -96,6 +103,146 @@ def grade_extraction(extraction: dict[str, Any], filename: str = "") -> dict[str
         **feedback,
     }
 
+    return grade
+
+
+def _grade_multiple_questions(
+    extraction: dict[str, Any], filename: str
+) -> dict[str, Any]:
+    question_results: list[dict[str, Any]] = []
+    for question in extraction["questions"]:
+        question_extraction = {
+            **extraction,
+            "sections": {
+                "question": question["question"],
+                "rubric": question["rubric"],
+                "answer_key": "",
+                "student_answer": question["student_answer"],
+            },
+            "code_blocks": [
+                {"language": question["language"], "code": question["code"]}
+            ],
+            "static_analysis": analyze_code(
+                question["code"], question.get("reference_code")
+            ),
+        }
+        result = _grade_one(question_extraction, question.get("test_cases", []))
+        result["question_label"] = question["id"]
+        result["question_title"] = question["title"]
+        question_results.append(result)
+
+    total_score = round(sum(result["total_score"] for result in question_results), 1)
+    max_score = round(sum(result["max_score"] for result in question_results), 1)
+    percent = round(100 * total_score / max_score, 1) if max_score else 0.0
+    criterion_evaluations = []
+    test_results = []
+    reasons = []
+    for question in question_results:
+        for evaluation in question["criterion_evaluations"]:
+            criterion_evaluations.append(
+                {
+                    **evaluation,
+                    "criterion_id": (
+                        f"{question['question_label']}_{evaluation['criterion_id']}"
+                    ),
+                    "question_label": question["question_label"],
+                }
+            )
+        test_results.extend(
+            {
+                **test,
+                "id": f"{question['question_label']}-{test['id']}",
+            }
+            for test in question["test_summary"]["results"]
+        )
+        reasons.extend(
+            f"{question['question_label']}: {reason}"
+            for reason in question["confidence_reasons"]
+        )
+
+    passed = sum(result["test_summary"]["passed"] for result in question_results)
+    total_tests = sum(result["test_summary"]["total"] for result in question_results)
+    first_failure = next(
+        (
+            result["test_summary"]["first_failure"]
+            for result in question_results
+            if result["test_summary"]["first_failure"]
+        ),
+        None,
+    )
+    confidence = round(
+        min(result["confidence"] for result in question_results), 2
+    )
+    score_result = {
+        "total_score": total_score,
+        "max_score": max_score,
+        "percent": percent,
+    }
+    test_summary = {
+        "passed": passed,
+        "total": total_tests,
+        "pass_rate": round(passed / total_tests, 3) if total_tests else None,
+        "first_failure": first_failure,
+        "results": test_results,
+        "runner": next(
+            (result["test_summary"]["runner"] for result in question_results),
+            "none",
+        ),
+        "load_error": None,
+    }
+    feedback_parts = [
+        f"{result['question_label']}: {result['student_feedback']}"
+        for result in question_results
+    ]
+    grade = {
+        **score_result,
+        "confidence": confidence,
+        "needs_faculty_review": any(
+            result["needs_faculty_review"] for result in question_results
+        ),
+        "confidence_reasons": reasons,
+        "criterion_evaluations": criterion_evaluations,
+        "test_summary": test_summary,
+        "static_analysis": question_results[0]["static_analysis"],
+        "rubric_criteria": [
+            criterion
+            for result in question_results
+            for criterion in result["rubric_criteria"]
+        ],
+        "question_id": "multiple",
+        "evaluator": (
+            question_results[0]["evaluator"]
+            if all(
+                result["evaluator"] == question_results[0]["evaluator"]
+                for result in question_results
+            )
+            else "mixed"
+        ),
+        "student_feedback": " ".join(feedback_parts),
+        "teacher_summary": "Per-question results are available below.",
+        "weak_topics": [
+            topic
+            for result in question_results
+            for topic in result["weak_topics"]
+        ],
+        "question_results": question_results,
+    }
+    submission_id = storage.save_submission(
+        filename=filename or extraction.get("filename", ""),
+        question_id=grade["question_id"],
+        extraction=extraction,
+        grade=grade,
+    )
+    grade["submission_id"] = submission_id
+    return grade
+
+
+def grade_extraction(extraction: dict[str, Any], filename: str = "") -> dict[str, Any]:
+    questions = extraction.get("questions") or []
+    if questions:
+        return _grade_multiple_questions(extraction, filename)
+
+    grade = _grade_one(extraction)
     # Module 11: persist
     submission_id = storage.save_submission(
         filename=filename or extraction.get("filename", ""),

@@ -6,6 +6,7 @@ os.environ.setdefault("GRADING_DB_PATH", "/tmp/test-grading.db")
 os.environ.setdefault("GRADING_LLM_PROVIDER", "evidence")
 
 from pipeline import grade_extraction
+import pipeline
 from rubric import parse_rubric
 from sandbox import run_tests
 
@@ -86,3 +87,68 @@ def test_feedback_mentions_edge_case_for_buggy():
     topics = [t["topic"] for t in buggy["weak_topics"]]
     assert "Edge-case handling" in topics
     assert buggy["student_feedback"]
+
+
+def test_pipeline_grades_each_question_and_combines_scores(monkeypatch):
+    def fake_run_tests(code, test_cases):
+        return {
+            "passed": len(test_cases),
+            "total": len(test_cases),
+            "pass_rate": 1.0,
+            "first_failure": None,
+            "results": [
+                {
+                    "id": test["id"],
+                    "passed": True,
+                    "hidden": test.get("hidden", False),
+                    "error": None,
+                    "expected": test["expected"],
+                    "actual": test["expected"],
+                }
+                for test in test_cases
+            ],
+            "runner": "test",
+            "load_error": None,
+        }
+
+    monkeypatch.setattr(pipeline, "run_tests", fake_run_tests)
+    extraction = extraction_for(CORRECT)
+    extraction["questions"] = [
+        {
+            "id": "q1",
+            "title": "Calculate total",
+            "question": QUESTION,
+            "rubric": RUBRIC,
+            "student_answer": CORRECT,
+            "code": CORRECT,
+            "language": "python",
+            "reference_code": None,
+            "test_cases": [
+                {"id": "case-1", "call": "calculate_total([100])", "expected": 90}
+            ],
+        },
+        {
+            "id": "q2",
+            "title": "Calculate total again",
+            "question": QUESTION,
+            "rubric": RUBRIC,
+            "student_answer": CORRECT,
+            "code": CORRECT,
+            "language": "python",
+            "reference_code": None,
+            "test_cases": [
+                {"id": "case-1", "call": "calculate_total([50])", "expected": 45}
+            ],
+        },
+    ]
+
+    grade = grade_extraction(extraction)
+
+    assert [result["question_label"] for result in grade["question_results"]] == [
+        "q1",
+        "q2",
+    ]
+    assert grade["total_score"] == 20
+    assert grade["max_score"] == 20
+    assert grade["test_summary"]["passed"] == 2
+    assert grade["submission_id"]

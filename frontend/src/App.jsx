@@ -145,6 +145,62 @@ function AnalysisChips({ analysis }) {
   return <div className="analysis-chips">{chips}</div>;
 }
 
+function SubmissionDetails({ metadata }) {
+  if (!metadata) return null;
+  const details = [
+    ["Student", metadata.student_name],
+    ["Registration", metadata.registration_number],
+    ["Submitted", metadata.submission_date],
+    ["Marks in PDF", metadata.document_total_marks],
+  ].filter(([, value]) => value);
+
+  if (!details.length && !metadata.question_marks?.length) return null;
+
+  return (
+    <section className="result-card submission-details">
+      {details.map(([label, value]) => (
+        <div className="submission-detail" key={label}>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+      ))}
+      {metadata.question_marks?.map((item) => (
+        <div className="submission-detail" key={item.question}>
+          <span>{item.question} · PDF marks</span>
+          <strong>{item.awarded}/{item.maximum}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CodeAssessment({ grade, title }) {
+  if (!grade) return null;
+  return (
+    <section className="code-assessment" aria-label="Code assessment">
+      <header>
+        <strong>{title || "Question assessment"}</strong>
+        <span>{grade.total_score}/{grade.max_score} marks</span>
+      </header>
+      {grade.criterion_evaluations.map((criterion) => (
+        <article className="code-assessment-criterion" key={criterion.criterion_id}>
+          <div className="code-assessment-title">
+            <strong>{criterion.description}</strong>
+            <span>{criterion.marks_awarded}/{criterion.max_marks}</span>
+          </div>
+          {criterion.errors.length ? (
+            <ul>
+              {criterion.errors.map((error) => <li key={error}>{error}</li>)}
+            </ul>
+          ) : (
+            <p>{criterion.justification}</p>
+          )}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 function ScoreRing({ percent, total, max }) {
   const radius = 49;
   const circumference = 2 * Math.PI * radius;
@@ -229,28 +285,6 @@ function GradeDashboard({ grade, role }) {
             </p>
           )}
         </div>
-      </div>
-
-      <div className="criteria-list">
-        {grade.criterion_evaluations.map((criterion) => (
-          <article className="criterion" key={criterion.criterion_id}>
-            <header>
-              <strong>{criterion.description}</strong>
-              <span className="criterion-marks">
-                {criterion.marks_awarded} <small>/ {criterion.max_marks}</small>
-              </span>
-            </header>
-            <div className="criterion-bar">
-              <span style={{ width: `${(criterion.marks_awarded / criterion.max_marks) * 100}%` }} />
-            </div>
-            <p>{criterion.justification}</p>
-            {criterion.errors.map((error) => (
-              <p className="criterion-error" key={error}>
-                <AlertTriangle size={13} /> {error}
-              </p>
-            ))}
-          </article>
-        ))}
       </div>
 
       <div className="feedback-block">
@@ -584,11 +618,9 @@ function App() {
           </section>
         </section>
 
-        {(isLoading || grade) && <PipelineStepper activeStage={activeStage} />}
+        <SubmissionDetails metadata={result?.submission_metadata} />
 
-        <div ref={gradeRef}>
-          {grade && <GradeDashboard grade={grade} role={role} />}
-        </div>
+        {(isLoading || grade) && <PipelineStepper activeStage={activeStage} />}
 
         <section className="result-card">
           <div className="result-heading">
@@ -603,27 +635,41 @@ function App() {
               <>
                 <div className="code-list">
                   {result.code_blocks.map((block, index) => (
-                    <article className="code-block" key={`${index}-${block.code.slice(0, 20)}`}>
-                      <div className="code-language"><Code2 size={12} /> {block.language}</div>
-                      <Editor
-                        height={`${Math.min(320, Math.max(90, block.code.split("\n").length * 19 + 24))}px`}
-                        language={monacoLanguage(block.language)}
-                        theme="beige-dark"
-                        value={block.code}
-                        options={{
-                          readOnly: true,
-                          minimap: { enabled: false },
-                          scrollBeyondLastLine: false,
-                          fontSize: 12.5,
-                          fontFamily: "'JetBrains Mono', Consolas, monospace",
-                          lineNumbersMinChars: 3,
-                          padding: { top: 10, bottom: 10 },
-                        }}
+                    <div className="code-question" key={`${index}-${block.code.slice(0, 20)}`}>
+                      {block.question_title && (
+                        <h3>{block.question_id?.toUpperCase()}: {block.question_title}</h3>
+                      )}
+                      <article className="code-block">
+                        <div className="code-language"><Code2 size={12} /> {block.language}</div>
+                        <Editor
+                          height={`${Math.min(320, Math.max(90, block.code.split("\n").length * 19 + 24))}px`}
+                          language={monacoLanguage(block.language)}
+                          theme="beige-dark"
+                          value={block.code}
+                          options={{
+                            readOnly: true,
+                            minimap: { enabled: false },
+                            scrollBeyondLastLine: false,
+                            fontSize: 12.5,
+                            fontFamily: "'JetBrains Mono', Consolas, monospace",
+                            lineNumbersMinChars: 3,
+                            padding: { top: 10, bottom: 10 },
+                          }}
+                        />
+                      </article>
+                      <AnalysisChips
+                        analysis={
+                          grade?.question_results?.[index]?.static_analysis ||
+                          (index === 0 ? grade?.static_analysis || result.static_analysis : null)
+                        }
                       />
-                    </article>
+                      <CodeAssessment
+                        grade={grade?.question_results?.[index] || (index === 0 ? grade : null)}
+                        title={block.question_id ? `${block.question_id.toUpperCase()} assessment` : undefined}
+                      />
+                    </div>
                   ))}
                 </div>
-                <AnalysisChips analysis={grade?.static_analysis || result.static_analysis} />
               </>
             ) : (
               <div className="empty-result">
@@ -638,6 +684,10 @@ function App() {
           )}
 
         </section>
+
+        <div ref={gradeRef}>
+          {grade && <GradeDashboard grade={grade} role={role} />}
+        </div>
 
         {role === "teacher" && (
           <ReviewQueue items={reviewQueue} analytics={analytics} onDecide={decideReview} />
