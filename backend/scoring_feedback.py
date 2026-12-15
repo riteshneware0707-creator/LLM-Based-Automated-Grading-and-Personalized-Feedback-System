@@ -1,18 +1,36 @@
 """Modules 7-10: Scoring, Confidence, Feedback, Topic Suggestion."""
 
+import os
+import json
 from typing import Any
 
 from rubric import suggest_topics
 
 
 def score(evaluations: list[dict[str, Any]]) -> dict[str, Any]:
-    """Module 7: weighted total from criterion evaluations."""
-    total = sum(e["marks_awarded"] for e in evaluations)
+    """Module 7: configurable weighted total from criterion evaluations.
+
+    Rubric marks remain the source of truth. Optional per-criterion multipliers
+    can be supplied through ``GRADING_CRITERION_WEIGHTS`` as JSON, e.g.
+    ``{"correctness": 1.2, "style": 0.8}``, while preserving the rubric max.
+    """
+    try:
+        multipliers = json.loads(os.environ.get("GRADING_CRITERION_WEIGHTS", "{}"))
+    except (ValueError, TypeError):
+        multipliers = {}
+    weighted = []
+    for evaluation in evaluations:
+        multiplier = max(0.0, float(multipliers.get(evaluation["criterion_id"], 1.0)))
+        weighted.append((evaluation, multiplier))
+    total = sum(e["marks_awarded"] * multiplier for e, multiplier in weighted)
     maximum = sum(e["max_marks"] for e in evaluations)
+    # Normalize optional multipliers so the score remains on the rubric scale.
+    multiplier_total = sum(e["max_marks"] * multiplier for e, multiplier in weighted)
     return {
-        "total_score": round(total, 1),
+        "total_score": round(maximum * total / multiplier_total, 1) if multiplier_total else 0.0,
         "max_score": round(maximum, 1),
-        "percent": round(100 * total / maximum, 1) if maximum else 0.0,
+        "percent": round(100 * total / multiplier_total, 1) if multiplier_total else 0.0,
+        "scoring_method": "weighted_rubric",
     }
 
 
@@ -23,7 +41,7 @@ def confidence_check(
     static_analysis: dict[str, Any] | None,
     sections: dict[str, str],
 ) -> dict[str, Any]:
-    """Module 8 (rule-based MVP): flag gradings a human should review.
+    """Module 8 (rule-based MVP): flag gradings a human should also review.
 
     Rules instead of logprob sampling: they are provider-independent,
     free, and explainable to faculty. Borderline/disagreement cases are
@@ -31,16 +49,20 @@ def confidence_check(
     """
     reasons: list[str] = []
     confidence = 0.95
+    signals: dict[str, float] = {"base": 0.95}
     analysis = static_analysis or {}
 
     if not analysis.get("syntax_ok", True):
         confidence -= 0.35
+        signals["syntax"] = -0.35
         reasons.append("Code has a syntax error; partial credit is uncertain")
     if not sections.get("rubric"):
         confidence -= 0.2
+        signals["missing_rubric"] = -0.2
         reasons.append("No rubric section was detected in the PDF")
     if not sections.get("student_answer"):
         confidence -= 0.3
+        signals["missing_student_answer"] = -0.3
         reasons.append("No student-answer section was detected")
 
     pass_rate = (test_summary or {}).get("pass_rate")
@@ -48,16 +70,20 @@ def confidence_check(
         disagreement = abs(pass_rate * 100 - percent)
         if disagreement > 35:
             confidence -= 0.35
+            signals["evidence_disagreement"] = -0.35
             reasons.append("LLM/evidence score and test pass-rate disagree")
         elif disagreement > 20:
             confidence -= 0.15
+            signals["evidence_difference"] = -0.15
             reasons.append("Score and test pass-rate differ noticeably")
     else:
         confidence -= 0.1
+        signals["no_tests"] = -0.1
         reasons.append("No test cases available for this question")
 
     if 40 <= percent <= 60:
         confidence -= 0.1
+        signals["borderline_score"] = -0.1
         reasons.append("Borderline score between rubric bands")
 
     confidence = round(max(0.05, min(0.99, confidence)), 2)
@@ -65,6 +91,8 @@ def confidence_check(
         "confidence": confidence,
         "needs_faculty_review": confidence < 0.7,
         "reasons": reasons,
+        "signals": signals,
+        "calibration_method": "evidence_consistency_thresholds",
     }
 
 
@@ -147,8 +175,21 @@ def generate_feedback(
         )
 
     weak = _weak_topics(evaluations, static_analysis, test_summary)
+    action_items = []
+    for error in errors[:3]:
+        action_items.append(f"Fix: {error.rstrip('.')}")
+    if not action_items and percent >= 90:
+        action_items.append("Keep testing boundary cases and documenting your approach.")
+    teacher_insights = {
+        "strengths": strengths,
+        "error_count": len(errors),
+        "pass_rate": (test_summary or {}).get("pass_rate"),
+    }
     return {
         "student_feedback": student_feedback,
         "teacher_summary": teacher_summary,
         "weak_topics": suggest_topics(weak, bank_entry),
+        "student_action_items": action_items,
+        "teacher_insights": teacher_insights,
+        "feedback_version": "structured-v1",
     }

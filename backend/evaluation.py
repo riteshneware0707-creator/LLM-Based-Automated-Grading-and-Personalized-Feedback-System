@@ -18,6 +18,7 @@ Set GRADING_LLM_PROVIDER=ollama|openai|anthropic|evidence to force a provider.
 import json
 import os
 import urllib.request
+import time
 from typing import Any
 
 
@@ -202,9 +203,15 @@ class LLMEvaluator:
                     "Content-Type": "application/json",
                 },
             )
-            with urllib.request.urlopen(request, timeout=60) as response:
-                payload = json.load(response)
-            return payload["choices"][0]["message"]["content"]
+            for attempt in range(3):
+                try:
+                    with urllib.request.urlopen(request, timeout=60) as response:
+                        payload = json.load(response)
+                    return payload["choices"][0]["message"]["content"]
+                except (OSError, KeyError, json.JSONDecodeError):
+                    if attempt == 2:
+                        raise
+                    time.sleep(2 ** attempt)
         request = urllib.request.Request(
             "https://api.anthropic.com/v1/messages",
             data=json.dumps(
@@ -221,8 +228,15 @@ class LLMEvaluator:
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.load(response)
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    payload = json.load(response)
+                break
+            except (OSError, KeyError, json.JSONDecodeError):
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
         return "".join(
             block.get("text", "") for block in payload.get("content", [])
         )
