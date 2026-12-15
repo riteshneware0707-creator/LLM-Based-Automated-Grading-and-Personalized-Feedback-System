@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from retrieval import retrieve
+
 BANK_PATH = Path(__file__).with_name("question_bank.json")
 
 _CRITERION_PATTERN = re.compile(
@@ -63,11 +65,14 @@ def load_question_bank() -> list[dict[str, Any]]:
 
 
 def match_question(question_text: str, code: str = "") -> dict[str, Any] | None:
-    """Find the bank entry whose keywords/function name match this submission."""
+    """Find the best bank entry using semantic retrieval plus exact matching."""
+    entries = load_question_bank()
+    if not entries:
+        return None
     haystack = f"{question_text}\n{code}".lower()
     best: dict[str, Any] | None = None
     best_score = 0
-    for entry in load_question_bank():
+    for entry in entries:
         score = 0
         function_name = entry.get("function_name", "")
         if function_name and function_name.lower() in haystack:
@@ -77,16 +82,24 @@ def match_question(question_text: str, code: str = "") -> dict[str, Any] | None:
         )
         if score > best_score:
             best, best_score = entry, score
-    return best if best_score > 0 else None
+    if best_score > 0:
+        return best
+    retrieved = retrieve(haystack, entries, top_k=1)
+    return retrieved[0] if retrieved and _lexical_score_for_guard(haystack, retrieved[0]) >= 0.12 else None
+
+def _lexical_score_for_guard(query: str, entry: dict[str, Any]) -> float:
+    query_words = set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]+", query.lower()))
+    content = " ".join([entry.get("title", ""), entry.get("function_name", ""), *entry.get("keywords", [])]).lower()
+    return len(query_words & set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]+", content))) / max(1, len(set(re.findall(r"[a-zA-Z_][a-zA-Z0-9_]+", content))))
 
 
 def suggest_topics(
     weak_topics: list[str], bank_entry: dict[str, Any] | None
 ) -> list[dict[str, str]]:
-    """Module 10 (MVP): map weak topics to practice suggestions."""
+    """Map weak topics to curated practice suggestions with stable metadata."""
     suggestions: list[dict[str, str]] = []
     bank_topics = (bank_entry or {}).get("topics", {})
     for topic in weak_topics:
         suggestion = bank_topics.get(topic) or f"Practice: targeted exercises on {topic.lower()}"
-        suggestions.append({"topic": topic, "suggestion": suggestion})
+        suggestions.append({"topic": topic, "suggestion": suggestion, "source": "question_bank"})
     return suggestions

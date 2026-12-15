@@ -5,6 +5,7 @@ frontend/dist/
 **/__pycache__/
 **/.pytest_cache/
 .env
+backend/chroma_data/
 .env.*
 !.env.example
 *.db
