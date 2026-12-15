@@ -538,6 +538,7 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             {
                 "question_id": question["id"],
                 "question_title": question["title"],
+                "question_text": question["question"],
                 "language": question["language"],
                 "code": question["code"],
             }

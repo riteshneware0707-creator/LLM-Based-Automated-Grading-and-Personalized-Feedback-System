@@ -250,6 +250,7 @@ h1 { margin-bottom: 10px; font-size: 34px; line-height: 1.12; color: var(--ink);
 .code-question > h3 {
   margin: 0 0 8px; color: var(--ink); font-size: 13px; font-weight: 700;
 }
+.question-prompt { margin: 0 0 10px; color: var(--ink-soft); font-size: 12px; line-height: 1.55; }
 .code-block { overflow: hidden; border: 1px solid #4a3b2c; border-radius: var(--radius-sm); box-shadow: var(--shadow-sm); }
 .code-language {
   display: flex; align-items: center; gap: 7px; padding: 8px 13px;
@@ -273,6 +274,16 @@ h1 { margin-bottom: 10px; font-size: 34px; line-height: 1.12; color: var(--ink);
   margin: 6px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.55;
 }
 .code-assessment-criterion ul { padding-left: 18px; color: var(--danger); }
+.question-feedback, .question-practice {
+  display: grid; gap: 5px; padding-top: 9px; border-top: 1px solid var(--border);
+}
+.question-feedback > strong, .question-practice > strong {
+  display: flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12px;
+}
+.question-feedback p, .question-practice p {
+  margin: 0; color: var(--ink-soft); font-size: 11.5px; line-height: 1.55;
+}
+.question-practice p b { color: var(--accent-strong); }
 .chip {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface-muted); color: var(--ink-soft);
