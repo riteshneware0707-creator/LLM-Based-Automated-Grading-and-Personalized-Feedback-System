@@ -4,6 +4,7 @@
 frontend/dist/
 **/__pycache__/
 **/.pytest_cache/
+.tools/
 .env
 backend/chroma_data/
 .env.*

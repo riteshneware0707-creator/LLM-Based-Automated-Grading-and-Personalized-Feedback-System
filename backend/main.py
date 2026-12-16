@@ -461,8 +461,8 @@ def extract_code_blocks(text: str, answer_text: str | None) -> list[dict[str, st
             tag = match.group(1).strip().lower()
             tagged_language = normalize_language(tag)
             detected_language = detect_language(code)
-            # PDFs are often generated with a stale ```python label. Strong
-            # Java/C/C++ markers must win over a contradictory Python tag.
+            # PDFs can contain stale ```python labels. Strong Java/C/C++
+            # markers must win over a contradictory Python tag.
             if tagged_language == "python" and detected_language in {"c", "cpp", "java"}:
                 language = detected_language
             else:

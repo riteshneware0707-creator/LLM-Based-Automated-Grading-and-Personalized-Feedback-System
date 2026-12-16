@@ -474,7 +474,10 @@ def _run_compiled_subprocess(
     has_harness = language == "java" or any(
         _test_mode(test) != "program" for test in tests
     )
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows can briefly keep a freshly executed .exe open for antivirus or
+    # indexing.  Do not turn a completed grading run into an API error merely
+    # because the temporary executable cannot be removed immediately.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=sys.platform == "win32") as tmp:
         tmp_path = Path(tmp)
         for name, content in sources.items():
             (tmp_path / name).write_text(content)
