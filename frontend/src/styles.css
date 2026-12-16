@@ -36,10 +36,10 @@
   color-scheme: dark;
 }
 :root[data-theme="exam"] {
-  --bg: #FFF6E5; --surface: #FFFDF5; --surface-2: #FFEECB; --surface-3: #FFE08A;
+  --bg: #F5F2EA; --surface: #FCFBF7; --surface-2: #F0EDE5; --surface-3: #E7E2D6;
   --border: #141310; --border-strong: #141310;
   --ink: #141310; --ink-2: #141310; --muted: #5C574D;
-  --accent: #FFD23F; --accent-soft: #FFE08A;
+  --accent: #E5B93F; --accent-soft: #F3E5B5;
   --primary: #1D4ED8; --good: #177245; --good-soft: #d9f0df;
   --warn: #B45309; --warn-soft: #ffedc2;
   --bad: #C81E1E; --bad-soft: #fbd7d7;
