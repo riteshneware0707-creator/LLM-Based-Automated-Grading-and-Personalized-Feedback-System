@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Code2, Moon, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
+import { CheckCircle2, Code2, Moon, Printer, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
 import { PIPELINE_STAGES } from "./contracts";
 import UploadCard from "./components/UploadCard";
 import PipelineProgress from "./components/PipelineProgress";
@@ -13,7 +13,7 @@ function Toast({ toast }) {
   if (!toast) return null;
   const Icon = toast.type === "error" ? XCircle : CheckCircle2;
   return (
-    <div className={`toast ${toast.type}`} role="status"><Icon size={16} /> {toast.message}</div>
+    <div className={`toast ${toast.type}`} role={toast.type === "error" ? "alert" : "status"}><Icon size={16} /> {toast.message}</div>
   );
 }
 
@@ -28,6 +28,9 @@ export default function App() {
   const [reviewQueue, setReviewQueue] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [toast, setToast] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [backendStatus, setBackendStatus] = useState("checking");
+  const [teacherDataError, setTeacherDataError] = useState(false);
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const resultsRef = useRef(null);
@@ -45,8 +48,13 @@ export default function App() {
     const close = (event) => {
       if (!themeMenuRef.current?.contains(event.target)) setThemeMenuOpen(false);
     };
+    const closeOnEscape = (event) => { if (event.key === "Escape") setThemeMenuOpen(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [themeMenuOpen]);
 
   // Stage label is cosmetic until the backend streams real progress.
@@ -67,12 +75,26 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/health")
+      .then((res) => { if (!cancelled) setBackendStatus(res.ok ? "online" : "offline"); })
+      .catch(() => { if (!cancelled) setBackendStatus("offline"); });
+    return () => { cancelled = true; };
+  }, []);
+
   async function refreshTeacherData() {
     try {
       const [q, a] = await Promise.all([fetch("/api/review-queue"), fetch("/api/analytics")]);
-      if (q.ok) setReviewQueue(await q.json());
-      if (a.ok) setAnalytics(await a.json());
-    } catch { /* backend offline */ }
+      if (!q.ok || !a.ok) throw new Error("Teacher data unavailable");
+      setReviewQueue(await q.json());
+      setAnalytics(await a.json());
+      setTeacherDataError(false);
+      setBackendStatus("online");
+    } catch {
+      setTeacherDataError(true);
+      setBackendStatus("offline");
+    }
   }
 
   async function decideReview(item, body) {
@@ -92,9 +114,17 @@ export default function App() {
 
   async function processFile(file) {
     if (!file) return;
-    setError(""); setResult(null); setGrade(null);
+    setError(""); setResult(null); setGrade(null); setSelectedFile(file);
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       setError("Please select a PDF file.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setError(`That PDF is ${(file.size / 1024 / 1024).toFixed(1)} MB. Please upload a PDF up to 20 MB.`);
+      return;
+    }
+    if (file.size === 0) {
+      setError("That PDF is empty. Please choose a different file.");
       return;
     }
     setIsLoading(true);
@@ -119,6 +149,7 @@ export default function App() {
       if (!payload) {
         throw new Error("The grading service returned an empty response. Check that the backend is running on port 8011.");
       }
+      setBackendStatus("online");
       setResult(payload.extraction);
       setGrade(payload.grade);
       refreshTeacherData();
@@ -130,7 +161,7 @@ export default function App() {
     }
   }
 
-  function clearFile() { setResult(null); setGrade(null); setError(""); }
+  function clearFile() { setResult(null); setGrade(null); setError(""); setSelectedFile(null); }
 
   const blocks = result?.code_blocks ?? [];
   const showGrader = role === "student" || teacherTab === "grade";
@@ -144,6 +175,11 @@ export default function App() {
             <span className="brand-name">Automated Grading</span>
           </div>
           <div className="topbar-actions">
+            <span className={`backend-status is-${backendStatus}`} role="status"
+              title={backendStatus === "online" ? "Grading service is reachable" : backendStatus === "offline" ? "Start the backend, then refresh" : "Checking the grading service"}>
+              <span className="backend-dot" aria-hidden="true" />
+              {backendStatus === "online" ? "Service online" : backendStatus === "offline" ? "Service offline" : "Checking service"}
+            </span>
             <div className="theme-picker" ref={themeMenuRef}>
               {theme === "dark" ? <Moon size={16} /> : theme === "exam" ? <Target size={16} /> : <Sun size={16} />}
               <button type="button" className="theme-trigger" onClick={() => setThemeMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={themeMenuOpen}>
@@ -151,7 +187,7 @@ export default function App() {
               </button>
               {themeMenuOpen && <div className="theme-menu" role="menu">
                 {["light", "dark", "exam"].map((option) => (
-                  <button key={option} type="button" role="menuitem" className={theme === option ? "is-selected" : ""}
+                  <button key={option} type="button" role="menuitemradio" aria-checked={theme === option} className={theme === option ? "is-selected" : ""}
                     onClick={() => { setTheme(option); setThemeMenuOpen(false); }}>
                     {option === "exam" ? "Exam Hall" : option[0].toUpperCase() + option.slice(1)}
                   </button>
@@ -184,7 +220,7 @@ export default function App() {
 
       <main className="main">
         {role === "teacher" && teacherTab === "queue" && (
-          <ReviewQueue items={reviewQueue} analytics={analytics} onDecide={decideReview} />
+          <ReviewQueue items={reviewQueue} analytics={analytics} loadError={teacherDataError} onDecide={decideReview} />
         )}
 
         {showGrader && !result && !isLoading && (
@@ -204,7 +240,7 @@ export default function App() {
           <div className={`workspace${result ? " has-result result-ready" : ""}${isLoading ? " is-processing" : ""}`}>
             <aside className="side workflow-step" ref={resultsRef}>
               <UploadCard isLoading={isLoading} stageLabel={PIPELINE_STAGES[stage].label + "…"}
-                error={error} result={result} graded={Boolean(grade)} onFile={processFile} onClear={clearFile} />
+                error={error} result={result} graded={Boolean(grade)} selectedFile={selectedFile} onFile={processFile} onClear={clearFile} />
               {isLoading && <PipelineProgress activeStage={stage} />}
               {grade && <ResultSummary grade={grade} role={role} />}
             </aside>
@@ -213,7 +249,10 @@ export default function App() {
               <div className="content results-content" aria-live="polite">
                 <div className="result-transition" role="status">
                   <span className="result-transition-icon"><CheckCircle2 size={17} /></span>
-                  <span><strong>Assessment complete</strong><small>Your submission has been reviewed and the results are ready.</small></span>
+                  <span className="result-transition-text"><strong>Assessment complete</strong><small>Your submission has been reviewed and the results are ready.</small></span>
+                  <button type="button" className="btn btn-outline print-btn" onClick={() => window.print()}>
+                    <Printer size={14} /> Print results
+                  </button>
                 </div>
                 <SubmissionDetails metadata={result.submission_metadata} />
                 {blocks.length === 0 ? (

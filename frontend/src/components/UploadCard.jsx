@@ -1,7 +1,14 @@
 import { useRef, useState } from "react";
 import { Check, FileText, LoaderCircle, RotateCcw, Upload, X } from "lucide-react";
 
-export default function UploadCard({ isLoading, stageLabel, error, result, graded, onFile, onClear }) {
+function formatSize(bytes) {
+  if (!bytes) return "";
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export default function UploadCard({ isLoading, stageLabel, error, result, graded, selectedFile, onFile, onClear }) {
   const inputRef = useRef(null);
   const [dragging, setDragging] = useState(false);
   const compact = Boolean(result);
@@ -16,7 +23,7 @@ export default function UploadCard({ isLoading, stageLabel, error, result, grade
     <section
       className={`card upload-card${dragging ? " is-dragging" : ""}${compact ? " is-compact" : ""}`}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
-      onDragLeave={() => setDragging(false)}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
       onDrop={handleDrop}
     >
       {!compact && (
@@ -28,7 +35,20 @@ export default function UploadCard({ isLoading, stageLabel, error, result, grade
           <span className="drop-hint">
             {isLoading ? stageLabel : "or click to browse · PDF up to 20 MB"}
           </span>
+          {selectedFile && (
+            <span className="selected-file" title={selectedFile.name}>
+              <FileText size={14} /> {selectedFile.name}
+              {selectedFile.size ? ` · ${formatSize(selectedFile.size)}` : ""}
+            </span>
+          )}
         </button>
+      )}
+
+      {!compact && !isLoading && (
+        <div className="upload-meta" aria-label="Supported submissions">
+          <span>Python</span><span>C</span><span>C++</span><span>Java</span>
+          <small>Use a PDF with selectable text — scanned pages need OCR.</small>
+        </div>
       )}
 
       {compact && (

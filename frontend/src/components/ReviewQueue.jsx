@@ -76,7 +76,7 @@ function ReviewItem({ item, onDecide }) {
   );
 }
 
-export default function ReviewQueue({ items, analytics, onDecide }) {
+export default function ReviewQueue({ items, analytics, loadError, onDecide }) {
   return (
     <section className="stack">
       <Stats analytics={analytics} />
@@ -85,7 +85,12 @@ export default function ReviewQueue({ items, analytics, onDecide }) {
           <h2>Review queue</h2>
           <span className="badge">{items.length} waiting</span>
         </div>
-        {items.length === 0 ? (
+        {loadError ? (
+          <div className="empty">
+            <strong>Couldn't load the review queue</strong>
+            <span>The grading service looks offline. Start the backend, then switch back to Teacher to retry.</span>
+          </div>
+        ) : items.length === 0 ? (
           <div className="empty"><strong>All clear</strong><span>No submissions need review.</span></div>
         ) : (
           <ul className="review-list">

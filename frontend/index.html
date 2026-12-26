@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f6f1e7" />
+    <meta name="description" content="Upload a programming-submission PDF and get a rubric-based score, test evidence, and personalised feedback." />
     <title>Automated Grading — LLM-Based Assessment</title>
     <script>
       // Set the theme before first paint to avoid a light flash in dark mode.
@@ -12,7 +13,9 @@
         try { stored = localStorage.getItem("grading-theme"); } catch (e) {}
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         document.documentElement.dataset.theme =
-          stored === "dark" || stored === "light" ? stored : prefersDark ? "dark" : "light";
+          stored === "dark" || stored === "light" || stored === "exam"
+            ? stored
+            : prefersDark ? "dark" : "light";
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

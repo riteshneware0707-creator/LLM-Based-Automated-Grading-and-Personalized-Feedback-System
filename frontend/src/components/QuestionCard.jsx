@@ -1,4 +1,5 @@
-import { AlertTriangle, Check, ScanSearch, ShieldCheck, Target } from "lucide-react";
+import { useState } from "react";
+import { AlertTriangle, Check, Copy, ScanSearch, ShieldCheck, Target } from "lucide-react";
 import CodeViewer from "./CodeViewer";
 
 function AnalysisChips({ analysis }) {
@@ -44,6 +45,16 @@ function Criterion({ c }) {
 }
 
 export default function QuestionCard({ block, grade, analysis, theme }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copyFeedback() {
+    try {
+      await navigator.clipboard.writeText(grade.student_feedback);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch { /* clipboard unavailable */ }
+  }
+
   return (
     <article className="card question-card">
       <header className="question-head">
@@ -67,7 +78,12 @@ export default function QuestionCard({ block, grade, analysis, theme }) {
           </ul>
 
           <div className="feedback">
-            <h4 className="section-title">Feedback</h4>
+            <div className="feedback-head">
+              <h4 className="section-title">Feedback</h4>
+              <button type="button" className="copy-btn" onClick={copyFeedback} aria-live="polite">
+                {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
             <p>{grade.student_feedback}</p>
           </div>
 
