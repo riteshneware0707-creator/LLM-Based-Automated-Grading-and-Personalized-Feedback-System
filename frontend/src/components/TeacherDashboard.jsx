@@ -11,7 +11,6 @@ export default function TeacherDashboard({ onToast }) {
   const [selectedRegno, setSelectedRegno] = useState(sampleBatchStudents[0].regno);
   const [zipName, setZipName] = useState("");
   const [evaluating, setEvaluating] = useState(false);
-  const [previewNote, setPreviewNote] = useState(true);
   const [teacherMarks, setTeacherMarks] = useState("");
   const [reviewComment, setReviewComment] = useState("");
   const [view, setView] = useState("batch"); // "batch" dashboard | "student" individual work
@@ -87,7 +86,6 @@ export default function TeacherDashboard({ onToast }) {
       if (Array.isArray(payload.students) && payload.students.length) {
         setStudents(payload.students);
         selectStudent(payload.students[0]);
-        setPreviewNote(Array.isArray(payload.errors) && payload.errors.length > 0);
         completed = true;
         if (payload.errors?.length) onToast?.({ type: "error", message: `${payload.errors.length} submission(s) could not be graded.` });
       } else {
@@ -159,11 +157,6 @@ export default function TeacherDashboard({ onToast }) {
           <span>Python</span><span>C</span><span>C++</span><span>Java</span>
           <small>PDFs with selectable text — scanned pages need OCR.</small>
         </div>
-        {previewNote && (
-          <div className="alert alert-warn">
-            Preview data: the dashboard uses sample students until the backend batch endpoint (<code>POST /api/batch-submissions</code>) is connected.
-          </div>
-        )}
       </section>
 
       <section className="card">
