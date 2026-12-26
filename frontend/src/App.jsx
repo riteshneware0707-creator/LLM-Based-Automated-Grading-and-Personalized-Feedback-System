@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Code2, Moon, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Code2, MessageSquareText, Moon, Sparkles, Sun, Upload, XCircle } from "lucide-react";
 import { PIPELINE_STAGES } from "./contracts";
 import UploadCard from "./components/UploadCard";
 import PipelineProgress from "./components/PipelineProgress";
 import ResultSummary from "./components/ResultSummary";
 import QuestionCard from "./components/QuestionCard";
 import ExtractedSections from "./components/ExtractedSections";
-import ReviewQueue from "./components/ReviewQueue";
 import SubmissionDetails from "./components/SubmissionDetails";
+import TeacherDashboard from "./components/TeacherDashboard";
+import StudentView from "./components/StudentView";
 
 function Toast({ toast }) {
   if (!toast) return null;
@@ -18,21 +19,22 @@ function Toast({ toast }) {
 }
 
 export default function App() {
-  const [role, setRole] = useState("student");
-  const [teacherTab, setTeacherTab] = useState("queue");
+  const [role, setRole] = useState("teacher");
+  const [teacherTab, setTeacherTab] = useState("batch");
   const [result, setResult] = useState(null);
   const [grade, setGrade] = useState(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [stage, setStage] = useState(0);
-  const [reviewQueue, setReviewQueue] = useState([]);
-  const [analytics, setAnalytics] = useState(null);
   const [toast, setToast] = useState(null);
   const [selectedFile, setSelectedFile] = useState(null);
   const [backendStatus, setBackendStatus] = useState("checking");
-  const [teacherDataError, setTeacherDataError] = useState(false);
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [graderPage, setGraderPage] = useState("upload"); // page 1 upload, page 2 evaluation
+  const [singleTeacherMarks, setSingleTeacherMarks] = useState("");
+  const [singleReviewComment, setSingleReviewComment] = useState("");
+  const [singleSavedMarks, setSingleSavedMarks] = useState(null);
   const resultsRef = useRef(null);
   const themeMenuRef = useRef(null);
 
@@ -40,7 +42,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem("grading-theme", theme); } catch { /* private mode */ }
     document.querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#141310" : "#F5F2EA");
+      ?.setAttribute("content", theme === "dark" ? "#101216" : "#F5F2EA");
   }, [theme]);
 
   useEffect(() => {
@@ -83,35 +85,6 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
-  async function refreshTeacherData() {
-    try {
-      const [q, a] = await Promise.all([fetch("/api/review-queue"), fetch("/api/analytics")]);
-      if (!q.ok || !a.ok) throw new Error("Teacher data unavailable");
-      setReviewQueue(await q.json());
-      setAnalytics(await a.json());
-      setTeacherDataError(false);
-      setBackendStatus("online");
-    } catch {
-      setTeacherDataError(true);
-      setBackendStatus("offline");
-    }
-  }
-
-  async function decideReview(item, body) {
-    try {
-      const res = await fetch(`/api/review-queue/${item.id}/override`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) throw new Error();
-      setToast({ type: "success", message: body.action === "accept" ? "Grade accepted" : "Override saved" });
-      refreshTeacherData();
-    } catch {
-      setToast({ type: "error", message: "Couldn't save the decision. Try again." });
-    }
-  }
-
   async function processFile(file) {
     if (!file) return;
     setError(""); setResult(null); setGrade(null); setSelectedFile(file);
@@ -152,7 +125,8 @@ export default function App() {
       setBackendStatus("online");
       setResult(payload.extraction);
       setGrade(payload.grade);
-      refreshTeacherData();
+      setSingleTeacherMarks(""); setSingleReviewComment(""); setSingleSavedMarks(null);
+      setGraderPage("evaluation");
     } catch (e) {
       setError(e.message === "Failed to fetch"
         ? "The grading service is unavailable. Start the backend and try again." : e.message);
@@ -161,10 +135,31 @@ export default function App() {
     }
   }
 
-  function clearFile() { setResult(null); setGrade(null); setError(""); setSelectedFile(null); }
+  function clearFile() {
+    setResult(null); setGrade(null); setError(""); setSelectedFile(null);
+    setSingleTeacherMarks(""); setSingleReviewComment(""); setSingleSavedMarks(null);
+    setGraderPage("upload");
+  }
+
+  function saveSingleMarking(keepLlm) {
+    if (!grade) return;
+    const marks = keepLlm ? grade.total_score : Number(singleTeacherMarks);
+    if (!keepLlm && (singleTeacherMarks === "" || marks < 0 || marks > grade.max_score)) {
+      setToast({ type: "error", message: `Enter teacher marks between 0 and ${grade.max_score}.` });
+      return;
+    }
+    if (marks !== grade.total_score && !singleReviewComment.trim()) {
+      setToast({ type: "error", message: "Add a comment explaining why the marks were changed." });
+      return;
+    }
+    setSingleSavedMarks(marks);
+    setToast({ type: "success", message: marks === grade.total_score
+      ? "Teacher marking saved"
+      : `Marks changed ${grade.total_score} → ${marks}, with your comment` });
+  }
 
   const blocks = result?.code_blocks ?? [];
-  const showGrader = role === "student" || teacherTab === "grade";
+  const showGrader = role === "teacher" && teacherTab === "grade";
 
   return (
     <div className="app-shell">
@@ -198,7 +193,7 @@ export default function App() {
               {["student", "teacher"].map((r) => (
                 <button key={r} type="button" role="tab" aria-selected={role === r}
                   className={role === r ? "is-active" : ""}
-                  onClick={() => { setRole(r); if (r === "teacher") refreshTeacherData(); }}>
+                  onClick={() => setRole(r)}>
                   {r === "student" ? "Student" : "Teacher"}
                 </button>
               ))}
@@ -208,7 +203,7 @@ export default function App() {
         {role === "teacher" && (
           <nav className="subnav" aria-label="Teacher sections">
             <div className="topbar-inner">
-              {[["queue", `Review queue${reviewQueue.length ? ` (${reviewQueue.length})` : ""}`], ["grade", "Grade a submission"]].map(([id, label]) => (
+              {[["batch", "Batch evaluation"], ["grade", "Grade a submission"]].map(([id, label]) => (
                 <button key={id} type="button" className={teacherTab === id ? "is-active" : ""} onClick={() => setTeacherTab(id)}>
                   {label}
                 </button>
@@ -218,55 +213,120 @@ export default function App() {
         )}
       </header>
 
-      <main className="main">
-        {role === "teacher" && teacherTab === "queue" && (
-          <ReviewQueue items={reviewQueue} analytics={analytics} loadError={teacherDataError} onDecide={decideReview} />
+      <main className="main main-wide">
+        {role === "student" && <StudentView />}
+        {role === "teacher" && teacherTab === "batch" && (
+          <TeacherDashboard onToast={setToast} />
         )}
-
-        {showGrader && !result && !isLoading && (
-          <div className="intro">
-            <div className="intro-kicker"><Sparkles size={14} /> AI-assisted assessment workspace</div>
-            <h1>Turn a submission into a clear next step.</h1>
-            <p>Upload a PDF with your code and get a rubric-based score, test evidence, and feedback you can act on.</p>
-            <div className="intro-highlights">
-              <div><span className="highlight-icon"><ShieldCheck size={16} /></span><strong>Evidence-backed</strong><small>Tests and code analysis</small></div>
-              <div><span className="highlight-icon"><Target size={16} /></span><strong>Rubric-aware</strong><small>Marks explained clearly</small></div>
-              <div><span className="highlight-icon"><Sparkles size={16} /></span><strong>Actionable</strong><small>Practice what matters next</small></div>
-            </div>
-          </div>
-        )}
-
         {showGrader && (
-          <div className={`workspace${result ? " has-result result-ready" : ""}${isLoading ? " is-processing" : ""}`}>
-            <aside className="side workflow-step" ref={resultsRef}>
-              <UploadCard isLoading={isLoading} stageLabel={PIPELINE_STAGES[stage].label + "…"}
-                error={error} result={result} graded={Boolean(grade)} selectedFile={selectedFile} onFile={processFile} onClear={clearFile} />
-              {isLoading && <PipelineProgress activeStage={stage} />}
-              {grade && <ResultSummary grade={grade} role={role} />}
-            </aside>
+          <section className="stack">
+            <nav className="batch-steps" aria-label="Grade a submission steps">
+              <button type="button" className={graderPage === "upload" ? "is-active" : ""} onClick={() => setGraderPage("upload")}>
+                <span>1</span> Upload submission
+              </button>
+              <span className="batch-steps-arrow" aria-hidden="true">→</span>
+              <button type="button" className={graderPage === "evaluation" ? "is-active" : ""}
+                disabled={!result} onClick={() => setGraderPage("evaluation")}>
+                <span>2</span> Evaluation
+              </button>
+            </nav>
 
-            {result && (
-              <div className="content results-content" aria-live="polite">
-                <div className="result-transition" role="status">
-                  <span className="result-transition-icon"><CheckCircle2 size={17} /></span>
-                  <span className="result-transition-text"><strong>Assessment complete</strong><small>Your submission has been reviewed and the results are ready.</small></span>
+            {graderPage === "upload" && (
+              <>
+                <div className="intro teacher-intro">
+                  <div className="intro-kicker"><Sparkles size={14} /> Grade a submission</div>
+                  <h1>Upload a submission</h1>
+                  <p>Upload one student's PDF. You'll see the evaluation next, where you can review and change the marks.</p>
                 </div>
-                <SubmissionDetails metadata={result.submission_metadata} />
-                {blocks.length === 0 ? (
-                  <div className="card empty">
-                    <strong>No code block was detected.</strong>
-                    <span>Try a PDF with selectable text. Scanned documents need OCR.</span>
+                <UploadCard isLoading={isLoading} stageLabel={PIPELINE_STAGES[stage].label + "…"}
+                  error={error} result={null} graded={false} selectedFile={selectedFile} onFile={processFile} onClear={clearFile} />
+                {isLoading && <PipelineProgress activeStage={stage} />}
+                {result && !isLoading && (
+                  <div className="review-actions">
+                    <button type="button" className="btn btn-outline" onClick={() => setGraderPage("evaluation")}>
+                      View evaluation →
+                    </button>
                   </div>
-                ) : blocks.map((block, i) => (
-                  <QuestionCard key={`${i}-${block.code.slice(0, 20)}`} block={block} theme={theme}
-                    grade={grade?.question_results?.[i] || (i === 0 ? grade : null)}
-                    analysis={grade?.question_results?.[i]?.static_analysis ||
-                      (i === 0 ? grade?.static_analysis || result.static_analysis : null)} />
-                ))}
-                <ExtractedSections sections={result.sections} />
-              </div>
+                )}
+              </>
             )}
-          </div>
+
+            {graderPage === "evaluation" && result && (
+              <>
+                <div className="dashboard-page-head">
+                  <div>
+                    <h1>Evaluation</h1>
+                    <p className="muted">{selectedFile?.name || "Submission"} · LLM {grade?.total_score}/{grade?.max_score}
+                      {singleSavedMarks != null && <> · Teacher {singleSavedMarks}/{grade?.max_score}</>}</p>
+                  </div>
+                  <button type="button" className="btn btn-outline" onClick={clearFile}>
+                    <Upload size={14} /> Grade another submission
+                  </button>
+                </div>
+
+                <div className="dashboard-layout">
+                  <div className="dashboard-main stack" aria-live="polite" ref={resultsRef}>
+                    {grade && <ResultSummary grade={grade} role={role} />}
+                    <SubmissionDetails metadata={result.submission_metadata} />
+                    {blocks.length === 0 ? (
+                      <div className="card empty">
+                        <strong>No code block was detected.</strong>
+                        <span>Try a PDF with selectable text. Scanned documents need OCR.</span>
+                      </div>
+                    ) : blocks.map((block, i) => (
+                      <QuestionCard key={`${i}-${block.code.slice(0, 20)}`} block={block} theme={theme}
+                        grade={grade?.question_results?.[i] || (i === 0 ? grade : null)}
+                        analysis={grade?.question_results?.[i]?.static_analysis ||
+                          (i === 0 ? grade?.static_analysis || result.static_analysis : null)} />
+                    ))}
+                    <ExtractedSections sections={result.sections} />
+                    <div className="review-actions">
+                      <button type="button" className="btn btn-outline btn-small" onClick={() => setGraderPage("upload")}>
+                        <ArrowLeft size={13} /> Back to upload
+                      </button>
+                    </div>
+                  </div>
+
+                  {grade && (
+                    <aside className="review-sidebar card" aria-label="Teacher review">
+                      <div className="card-title">
+                        <h2><MessageSquareText size={17} /> Teacher review</h2>
+                        <span className="badge">LLM {grade.total_score}/{grade.max_score}</span>
+                      </div>
+                      <h3 className="section-title">Change marks</h3>
+                      <p className="muted small">Change the marks here and comment on why.</p>
+                      <label className="field">
+                        Teacher marks (0–{grade.max_score})
+                        <input type="number" min="0" max={grade.max_score} step="0.5" value={singleTeacherMarks}
+                          onChange={(e) => setSingleTeacherMarks(e.target.value)} placeholder={`LLM gave ${grade.total_score}`} />
+                      </label>
+                      <label className="field">
+                        Review comment — why were the marks changed?
+                        <textarea rows="4" value={singleReviewComment} onChange={(e) => setSingleReviewComment(e.target.value)}
+                          placeholder="Required if marks differ from the LLM…" />
+                      </label>
+                      {singleTeacherMarks !== "" && Number(singleTeacherMarks) !== grade.total_score && (
+                        <div className="alert alert-warn">
+                          Marks will change {grade.total_score} → {singleTeacherMarks}. A comment explaining why is required.
+                        </div>
+                      )}
+                      <div className="review-actions">
+                        <button type="button" className="btn btn-primary" onClick={() => saveSingleMarking(false)}>
+                          <Check size={14} /> Save marks &amp; comment
+                        </button>
+                        <button type="button" className="btn btn-outline" onClick={() => saveSingleMarking(true)}>
+                          Keep LLM marks ({grade.total_score})
+                        </button>
+                      </div>
+                      {singleSavedMarks != null && (
+                        <div className="alert alert-warn">Teacher marked: {singleSavedMarks}/{grade.max_score}{singleReviewComment.trim() ? ` — ${singleReviewComment.trim()}` : ""}</div>
+                      )}
+                    </aside>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
         )}
       </main>
       <Toast toast={toast} />

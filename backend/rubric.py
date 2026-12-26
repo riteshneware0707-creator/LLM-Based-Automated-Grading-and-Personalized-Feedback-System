@@ -21,10 +21,14 @@ _CRITERION_PATTERN = re.compile(
     re.MULTILINE,
 )
 
+# One rubric across frontend and backend, weighted by correctness (total 10).
+# Faculty can override it per assignment via the rubric section in the PDF
+# or the editable rubric in the frontend.
 DEFAULT_CRITERIA = [
-    {"id": "correctness", "description": "Correctness", "max_marks": 5.0},
-    {"id": "logic", "description": "Logic & structure", "max_marks": 3.0},
-    {"id": "style", "description": "Code quality", "max_marks": 2.0},
+    {"id": "correctness", "description": "Correctness (test cases passed)", "max_marks": 6.0},
+    {"id": "syntax", "description": "Correct syntax", "max_marks": 1.5},
+    {"id": "required_functions", "description": "Required functions used", "max_marks": 1.5},
+    {"id": "whitelist_terms", "description": "Whitelist terms used, no banned terms", "max_marks": 1.0},
 ]
 
 

@@ -1,0 +1,355 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Upload, Users } from "lucide-react";
+import { rubricCriteria, sampleBatchStudents } from "../mockData";
+import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
+
+// Main Teacher interface: faculty uploads ONE zip with all submissions,
+// then an evaluation dashboard for every student, with the teacher review
+// message + marking panel in the right sidebar.
+export default function TeacherDashboard({ onToast }) {
+  const [students, setStudents] = useState(sampleBatchStudents);
+  const [selectedRegno, setSelectedRegno] = useState(sampleBatchStudents[0].regno);
+  const [zipName, setZipName] = useState("");
+  const [evaluating, setEvaluating] = useState(false);
+  const [previewNote, setPreviewNote] = useState(true);
+  const [teacherMarks, setTeacherMarks] = useState("");
+  const [reviewComment, setReviewComment] = useState("");
+  const [view, setView] = useState("batch"); // "batch" dashboard | "student" individual work
+  const [batchPage, setBatchPage] = useState("upload"); // page 1: upload ZIP, page 2: dashboard
+  const inputRef = useRef(null);
+  // Editable rubric: faculty sets criterion marks before grading.
+  // Saved in the browser and sent with the ZIP when the backend is connected.
+  const [rubric, setRubric] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("grading-rubric") || "null");
+      if (Array.isArray(saved) && saved.length === rubricCriteria.length) return saved;
+    } catch { /* use default rubric */ }
+    return rubricCriteria;
+  });
+  useEffect(() => {
+    try { localStorage.setItem("grading-rubric", JSON.stringify(rubric)); } catch { /* ignore */ }
+  }, [rubric]);
+  const rubricTotal = rubric.reduce((sum, c) => sum + (Number(c.max) || 0), 0);
+  function setCriterionMarks(key, value) {
+    setRubric((rows) => rows.map((c) => (c.key === key ? { ...c, max: value === "" ? "" : Math.max(0, Number(value)) } : c)));
+  }
+
+  const selected = students.find((s) => s.regno === selectedRegno) || students[0];
+  const totalTokens = useMemo(
+    () => students.reduce((sum, s) => sum + s.tokens.input + s.tokens.output, 0),
+    [students],
+  );
+  const average = students.length
+    ? (students.reduce((sum, s) => sum + (s.teacherMarks ?? s.llmMarks), 0) / students.length).toFixed(1)
+    : "—";
+  const awaiting = students.filter((s) => s.status === "Needs review").length;
+
+  function selectStudent(student) {
+    setSelectedRegno(student.regno);
+    setTeacherMarks(student.teacherMarks ?? "");
+    setReviewComment(student.reviewComment || "");
+  }
+
+  function openStudent(student) {
+    selectStudent(student);
+    setView("student");
+  }
+
+  const selectedIndex = students.findIndex((s) => s.regno === selected.regno);
+  function stepStudent(delta) {
+    const next = students[selectedIndex + delta];
+    if (next) selectStudent(next);
+  }
+
+  async function handleZip(file) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".zip")) {
+      onToast?.({ type: "error", message: "Please upload one ZIP file with all submissions." });
+      return;
+    }
+    setZipName(`${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`);
+    setEvaluating(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("rubric", JSON.stringify(rubric));
+      const res = await fetch("/api/batch-submissions", { method: "POST", body: form });
+      if (!res.ok) throw new Error("Batch endpoint unavailable");
+      const payload = await res.json();
+      if (Array.isArray(payload.students) && payload.students.length) {
+        setStudents(payload.students);
+        selectStudent(payload.students[0]);
+        setPreviewNote(false);
+      } else {
+        throw new Error("No students returned");
+      }
+    } catch {
+      // Frontend-first: until the backend batch endpoint exists, show the
+      // dashboard with sample students, clearly labelled as preview data.
+      setStudents(sampleBatchStudents);
+      selectStudent(sampleBatchStudents[0]);
+      setPreviewNote(true);
+    } finally {
+      setTimeout(() => { setEvaluating(false); setBatchPage("dashboard"); setView("batch"); }, 900);
+    }
+  }
+
+  function saveTeacherMarking(acceptLlm) {
+    const marks = acceptLlm ? selected.llmMarks : Number(teacherMarks);
+    if (!acceptLlm && (teacherMarks === "" || marks < 0 || marks > selected.maxMarks)) {
+      onToast?.({ type: "error", message: `Enter teacher marks between 0 and ${selected.maxMarks}.` });
+      return;
+    }
+    if (marks !== selected.llmMarks && !reviewComment.trim()) {
+      onToast?.({ type: "error", message: "Add a comment explaining why the marks were changed." });
+      return;
+    }
+    setStudents((rows) => rows.map((s) => s.regno === selected.regno
+      ? { ...s, teacherMarks: marks, reviewComment, status: "Teacher marked" }
+      : s));
+    onToast?.({ type: "success", message: marks === selected.llmMarks
+      ? `Teacher marking saved for ${selected.regno}`
+      : `Marks changed ${selected.llmMarks} → ${marks} for ${selected.regno}, with your comment` });
+  }
+
+  return (
+    <section className="stack">
+      <nav className="batch-steps" aria-label="Batch evaluation steps">
+        <button type="button" className={batchPage === "upload" ? "is-active" : ""} onClick={() => setBatchPage("upload")}>
+          <span>1</span> Upload submissions
+        </button>
+        <span className="batch-steps-arrow" aria-hidden="true">→</span>
+        <button type="button" className={batchPage === "dashboard" ? "is-active" : ""} onClick={() => setBatchPage("dashboard")}>
+          <span>2</span> Evaluation dashboard
+        </button>
+      </nav>
+
+      {batchPage === "upload" && (
+      <>
+      <div className="intro teacher-intro">
+        <div className="intro-kicker"><Archive size={14} /> Batch evaluation</div>
+        <h1>Upload the class submissions</h1>
+        <p>Put every student's PDF in one ZIP, named by registration number (for example <code>25BCE2341.pdf</code>). You'll get the full class dashboard after grading.</p>
+      </div>
+
+      <section className="card upload-card batch-upload-card"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); if (!evaluating) handleZip(e.dataTransfer.files[0]); }}>
+        <button className="drop-zone zip-zone" type="button" disabled={evaluating}
+          onClick={() => inputRef.current?.click()}>
+          <span className="upload-icon">{evaluating ? <LoaderCircle className="spin" size={26} /> : <Upload size={26} />}</span>
+          <span className="drop-title">{evaluating ? "Evaluating all submissions…" : "Drop the submissions ZIP here"}</span>
+          <span className="drop-hint">{evaluating ? "Grading every student, then opening the dashboard…" : "or click to browse · one .zip for the whole class"}</span>
+          {zipName && (
+            <span className="selected-file"><FileArchive size={14} /> {zipName}</span>
+          )}
+        </button>
+        <input ref={inputRef} type="file" accept=".zip,application/zip" hidden
+          onChange={(e) => { handleZip(e.target.files?.[0]); e.target.value = ""; }} />
+        <div className="upload-meta" aria-label="Supported submissions">
+          <span>Python</span><span>C</span><span>C++</span><span>Java</span>
+          <small>PDFs with selectable text — scanned pages need OCR.</small>
+        </div>
+        {previewNote && (
+          <div className="alert alert-warn">
+            Preview data: the dashboard uses sample students until the backend batch endpoint (<code>POST /api/batch-submissions</code>) is connected.
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-title">
+          <h2>Rubric</h2>
+          <span className="badge">Total {rubricTotal} marks</span>
+        </div>
+        <p className="muted small">Every submission is graded against this rubric. Edit the marks per criterion before uploading — your rubric is saved and sent with the ZIP.</p>
+        <ul className="rubric-list">
+          {rubric.map((c) => (
+            <li key={c.key}>
+              <span><strong>{c.label}</strong><small>{c.basis}</small></span>
+              <label className="rubric-marks">
+                <input type="number" min="0" step="0.5" value={c.max} aria-label={`${c.label} marks`}
+                  onChange={(e) => setCriterionMarks(c.key, e.target.value)} />
+                <small>marks</small>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="batch-upload-guide">
+        <section className="card">
+          <div className="card-title"><h2><FolderTree size={17} /> What's inside the ZIP</h2></div>
+          <pre className="zip-tree">{`submissions.zip
+├── 25BCE2341.pdf
+├── 25BCE2342.pdf
+├── 25BCE2343.pdf
+└── …one PDF per student`}</pre>
+          <p className="muted small">Name every PDF by registration number — year + branch + number, like <code>25BCE2341.pdf</code>. That's how each result reaches the right student.</p>
+        </section>
+        <section className="card">
+          <div className="card-title"><h2><Users size={17} /> What happens next</h2></div>
+          <ol className="batch-next-steps">
+            <li><strong>LLM grades everyone</strong><span>Correctness, syntax, functions and whitelist terms, with tokens counted.</span></li>
+            <li><strong>You scan the dashboard</strong><span>Regno, marks, status and feedback for the whole class.</span></li>
+            <li><strong>You review who needs it</strong><span>Open View work, change marks, and comment why.</span></li>
+          </ol>
+        </section>
+      </div>
+
+      <div className="review-actions">
+        <button type="button" className="btn btn-outline" onClick={() => setBatchPage("dashboard")}>
+          View evaluation dashboard →
+        </button>
+      </div>
+      </>
+      )}
+
+      {batchPage === "dashboard" && (
+      <>
+      <div className="dashboard-page-head">
+        <div>
+          <h1>Evaluation dashboard</h1>
+          <p className="muted">{zipName ? `Batch: ${zipName}` : "Sample batch"} · click a student, or View work for their full submission.</p>
+        </div>
+        <button type="button" className="btn btn-outline" onClick={() => setBatchPage("upload")}>
+          <Upload size={14} /> Upload another ZIP
+        </button>
+      </div>
+
+      <div className="stats">
+        <div className="stat"><strong>{students.length}</strong><span>Students evaluated</span></div>
+        <div className="stat"><strong>{average}/10</strong><span>Average marks</span></div>
+        <div className="stat"><strong>{awaiting}</strong><span>Awaiting teacher review</span></div>
+        <div className="stat"><strong>{totalTokens.toLocaleString()}</strong><span>Total tokens used</span></div>
+      </div>
+
+      <div className={`dashboard-layout${view === "batch" ? " is-single" : ""}`}>
+        <div className="dashboard-main stack">
+          {view === "student" ? (
+            <>
+              <section className="card">
+                <div className="student-detail-head">
+                  <button type="button" className="btn btn-outline btn-small" onClick={() => setView("batch")}>
+                    <ArrowLeft size={13} /> Back to batch
+                  </button>
+                  <span className="student-stepper">
+                    <button type="button" className="btn btn-outline btn-small" disabled={selectedIndex <= 0} onClick={() => stepStudent(-1)}>
+                      <ChevronLeft size={13} /> Prev
+                    </button>
+                    <span className="muted small">{selectedIndex + 1} of {students.length}</span>
+                    <button type="button" className="btn btn-outline btn-small" disabled={selectedIndex >= students.length - 1} onClick={() => stepStudent(1)}>
+                      Next <ChevronRight size={13} />
+                    </button>
+                  </span>
+                </div>
+                <div className="card-title">
+                  <h2>{selected.regno} · {selected.name}</h2>
+                  <span className="badge badge-good">{selected.teacherMarks ?? selected.llmMarks}/{selected.maxMarks} marks</span>
+                </div>
+                <p className="muted">
+                  {selected.status} · LLM {selected.llmMarks}/{selected.maxMarks}
+                  {selected.teacherMarks != null && <> · Teacher {selected.teacherMarks}/{selected.maxMarks}</>}
+                  {" "}· {(selected.tokens.input + selected.tokens.output).toLocaleString()} tokens
+                </p>
+                <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.submission?.language}</h3>
+                <pre className="student-code">{selected.submission?.code}</pre>
+                <h3 className="section-title">Rubric breakdown</h3>
+                <RubricBreakdown student={selected} rubric={rubric} />
+                <h3 className="section-title">LLM feedback</h3>
+                <div className="feedback"><p>{selected.feedback}</p></div>
+                {selected.reviewComment && (
+                  <>
+                    <h3 className="section-title">Teacher review comment</h3>
+                    <div className="feedback"><p>{selected.reviewComment}</p></div>
+                  </>
+                )}
+              </section>
+
+              <TestCaseList student={selected} />
+            </>
+          ) : (
+          <>
+          <section className="card">
+            <div className="card-title">
+              <h2>Students</h2>
+            </div>
+            <div className="table-wrap">
+              <table className="dashboard-table">
+                <thead>
+                  <tr><th>Reg. no.</th><th>Marks</th><th>Status</th><th>Feedback / review comment</th><th>Tokens</th><th>Work</th></tr>
+                </thead>
+                <tbody>
+                  {students.map((s) => (
+                    <tr key={s.regno} className={s.regno === selected.regno ? "is-selected" : ""}
+                      onClick={() => selectStudent(s)}>
+                      <td><strong>{s.regno}</strong><small>{s.name}</small></td>
+                      <td>
+                        <strong>{s.teacherMarks ?? s.llmMarks}/{s.maxMarks}</strong>
+                        <small>{s.teacherMarks != null ? `Teacher · LLM ${s.llmMarks}` : "LLM"}</small>
+                      </td>
+                      <td><span className={`badge ${s.status === "Teacher marked" ? "badge-good" : s.status === "Needs review" ? "badge-warn" : ""}`}>{s.status}</span></td>
+                      <td className="feedback-cell">{s.reviewComment || s.feedback}</td>
+                      <td>{(s.tokens.input + s.tokens.output).toLocaleString()}</td>
+                      <td>
+                        <button type="button" className="btn btn-outline btn-small"
+                          onClick={(e) => { e.stopPropagation(); openStudent(s); }}>
+                          <Eye size={13} /> View work
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">Click View work to open a student's submission, evaluation and teacher review.</p>
+          </section>
+
+          </>
+          )}
+        </div>
+
+        {view === "student" && (
+        <aside className="review-sidebar card" aria-label="Teacher review">
+          <div className="card-title">
+            <h2><MessageSquareText size={17} /> Teacher review</h2>
+            <span className="badge">{selected.regno}</span>
+          </div>
+          <p className="muted">{selected.name} · LLM marks <strong>{selected.llmMarks}/{selected.maxMarks}</strong>
+            {selected.teacherMarks != null && <> · Teacher marks <strong>{selected.teacherMarks}/{selected.maxMarks}</strong></>}</p>
+
+
+
+          <h3 className="section-title">Change marks</h3>
+          <p className="muted small">Change the marks here and comment on why. The dashboard and student view update on save.</p>
+          <label className="field">
+            Teacher marks (0–{selected.maxMarks})
+            <input type="number" min="0" max={selected.maxMarks} step="0.5" value={teacherMarks}
+              onChange={(e) => setTeacherMarks(e.target.value)} placeholder={`LLM gave ${selected.llmMarks}`} />
+          </label>
+          <label className="field">
+            Review comment — why were the marks changed?
+            <textarea rows="4" value={reviewComment} onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="e.g. Empty-list case explained in viva, +1 mark…" />
+          </label>
+          {teacherMarks !== "" && Number(teacherMarks) !== selected.llmMarks && (
+            <div className="alert alert-warn">
+              Marks will change {selected.llmMarks} → {teacherMarks}. A comment explaining why is required.
+            </div>
+          )}
+          <div className="review-actions">
+            <button type="button" className="btn btn-primary" onClick={() => saveTeacherMarking(false)}>
+              <Check size={14} /> Save marks &amp; comment
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => saveTeacherMarking(true)}>
+              Keep LLM marks ({selected.llmMarks})
+            </button>
+          </div>
+        </aside>
+        )}
+      </div>
+      </>
+      )}
+    </section>
+  );
+}

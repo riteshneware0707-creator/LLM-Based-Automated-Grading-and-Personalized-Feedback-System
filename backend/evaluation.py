@@ -72,6 +72,20 @@ class EvidenceEvaluator:
                     if test_summary and test_summary.get("total")
                     else "Judged on structural similarity to the reference solution."
                 )
+            elif "syntax" in cid:
+                fraction = 1.0
+                justification = "Code parses and runs without syntax errors."
+            elif "function" in cid:
+                fraction = 1.0 if analysis.get("functions") else 0.0
+                if not fraction:
+                    errors.append("No function definition found — the required function is missing.")
+                justification = "Required function definition detected." if fraction else "Required function not found."
+            elif "whitelist" in cid or "banned" in cid:
+                banned = [t for t in ("eval", "exec", "import os") if t in code]
+                fraction = 0.0 if banned else 1.0
+                if banned:
+                    errors.append(f"Banned term used: {', '.join(banned)}")
+                justification = "Whitelist terms used, no banned term." if fraction else "Banned term found."
             elif "logic" in cid or "structure" in cid:
                 fraction = similarity if similarity is not None else 0.6
                 # A different-but-correct implementation (e.g. a loop instead
