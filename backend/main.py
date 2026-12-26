@@ -1,8 +1,11 @@
 import ast
+import io
+import json
 import logging
 import re
 import traceback
 import unicodedata
+import zipfile
 from collections import Counter
 from typing import Any
 
@@ -50,6 +53,8 @@ app.add_middleware(
 )
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
+MAX_BATCH_FILES = 200
+REGISTRATION_NUMBER = re.compile(r"^(?P<year>\d{2})(?P<branch>[A-Za-z]{3})(?P<number>\d{4})\.pdf$", re.IGNORECASE)
 SECTION_LABELS = {
     "question": ("question", "problem statement", "problem"),
     "rubric": ("rubric", "grading criteria", "marking scheme"),
@@ -739,6 +744,109 @@ async def create_submission(file: UploadFile = File(...)) -> dict[str, Any]:
     extraction = await extract_pdf(file)
     grade_result = grade_extraction(extraction, extraction.get("filename", ""))
     return {"extraction": extraction, "grade": grade_result}
+
+
+def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, Any]) -> dict[str, Any]:
+    """Translate the normal grading result into the teacher dashboard contract."""
+    match = REGISTRATION_NUMBER.match(filename)
+    regno = filename[:-4].upper()
+    test_summary = grade.get("test_summary") or {}
+    analysis = grade.get("static_analysis") or {}
+    code_blocks = extraction.get("code_blocks") or []
+    code = code_blocks[0].get("code", "") if code_blocks else ""
+    input_tokens = max(1, len(extraction.get("extracted_text", "")) // 4)
+    output_tokens = max(1, len(grade.get("student_feedback", "")) // 4)
+    status = "Needs review" if grade.get("needs_faculty_review") else "LLM graded"
+    return {
+        "regno": regno,
+        "name": regno if not match else f"Student {match.group('number')}",
+        "status": status,
+        "llmMarks": grade.get("total_score", 0),
+        "maxMarks": grade.get("max_score", 10),
+        "teacherMarks": None,
+        "feedback": grade.get("student_feedback", ""),
+        "reviewComment": "",
+        "tokens": {"input": input_tokens, "output": output_tokens},
+        "correctness": {
+            "testsPassed": test_summary.get("passed", 0),
+            "testsTotal": test_summary.get("total", 0),
+            "syntaxOk": analysis.get("syntax_ok", True),
+            "functionsUsed": len(analysis.get("functions", [])),
+            "functionsRequired": 0,
+            "whitelistOk": not bool(analysis.get("banned_terms", [])),
+        },
+        "testResults": test_summary.get("results", []),
+        "submission": {
+            "fileName": filename,
+            "language": grade.get("language") or "Unknown",
+            "code": code,
+        },
+        "grade": grade,
+    }
+
+
+@app.post("/api/batch-submissions")
+async def create_batch_submission(
+    file: UploadFile = File(...), rubric: str = ""
+) -> dict[str, Any]:
+    """Extract and grade every registration-number PDF in one ZIP archive."""
+    filename = (file.filename or "").lower()
+    if not filename.endswith(".zip"):
+        raise HTTPException(status_code=415, detail="Upload a ZIP file.")
+    archive_bytes = await file.read()
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
+    except zipfile.BadZipFile as error:
+        raise HTTPException(status_code=422, detail="The uploaded file is not a readable ZIP archive.") from error
+
+    entries = [
+        info for info in archive.infolist()
+        if not info.is_dir() and info.filename.lower().endswith(".pdf")
+    ]
+    if not entries:
+        raise HTTPException(status_code=422, detail="The ZIP must contain at least one PDF submission.")
+    if len(entries) > MAX_BATCH_FILES:
+        raise HTTPException(status_code=413, detail=f"A batch may contain at most {MAX_BATCH_FILES} PDFs.")
+
+    invalid_names = [info.filename for info in entries if not REGISTRATION_NUMBER.match(info.filename.split("/")[-1])]
+    if invalid_names:
+        raise HTTPException(
+            status_code=422,
+            detail="Each PDF must be named like 25BCE2341.pdf. Invalid files: " + ", ".join(invalid_names[:5]),
+        )
+
+    try:
+        rubric_rows = json.loads(rubric) if rubric else []
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=422, detail="The rubric payload is invalid JSON.") from error
+    rubric_text = "\n".join(
+        f"{row.get('description', row.get('id', 'Criterion'))}: {float(row.get('max', row.get('max_marks', 0)))}"
+        for row in rubric_rows if isinstance(row, dict)
+    )
+
+    students = []
+    errors = []
+    for info in entries:
+        short_name = info.filename.split("/")[-1]
+        try:
+            pdf_bytes = archive.read(info)
+            if len(pdf_bytes) > MAX_PDF_SIZE or not pdf_bytes.startswith(b"%PDF-"):
+                raise HTTPException(status_code=422, detail="PDF is too large or has an invalid PDF signature.")
+            extraction = parse_pdf(pdf_bytes)
+            extraction["filename"] = short_name
+            if rubric_text:
+                extraction["sections"]["rubric"] = rubric_text
+            grade_result = grade_extraction(extraction, short_name)
+            students.append(_batch_student(short_name, extraction, grade_result))
+        except HTTPException as error:
+            errors.append({"filename": short_name, "error": error.detail})
+        except Exception as error:
+            logger.exception("Batch grading failed for %s", short_name)
+            errors.append({"filename": short_name, "error": f"{type(error).__name__}: {error}"})
+
+    if not students:
+        raise HTTPException(status_code=422, detail={"message": "No PDFs could be graded.", "errors": errors})
+    return {"students": students, "errors": errors, "count": len(students)}
 
 
 @app.get("/api/submissions/{submission_id}")

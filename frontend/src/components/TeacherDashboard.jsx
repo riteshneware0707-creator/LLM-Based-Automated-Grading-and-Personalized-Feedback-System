@@ -69,28 +69,37 @@ export default function TeacherDashboard({ onToast }) {
     }
     setZipName(`${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`);
     setEvaluating(true);
+    let completed = false;
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("rubric", JSON.stringify(rubric));
       const res = await fetch("/api/batch-submissions", { method: "POST", body: form });
-      if (!res.ok) throw new Error("Batch endpoint unavailable");
-      const payload = await res.json();
+      const responseText = await res.text();
+      let payload = null;
+      try { payload = responseText ? JSON.parse(responseText) : null; } catch { /* handled below */ }
+      if (!res.ok) {
+        const detail = payload?.detail;
+        const message = typeof detail === "string" ? detail : detail?.message;
+        throw new Error(message || `Batch evaluation failed (HTTP ${res.status}). Start the backend on port 8011 or redeploy the latest backend.`);
+      }
+      if (!payload) throw new Error("The batch endpoint returned an empty response.");
       if (Array.isArray(payload.students) && payload.students.length) {
         setStudents(payload.students);
         selectStudent(payload.students[0]);
-        setPreviewNote(false);
+        setPreviewNote(Array.isArray(payload.errors) && payload.errors.length > 0);
+        completed = true;
+        if (payload.errors?.length) onToast?.({ type: "error", message: `${payload.errors.length} submission(s) could not be graded.` });
       } else {
         throw new Error("No students returned");
       }
-    } catch {
-      // Frontend-first: until the backend batch endpoint exists, show the
-      // dashboard with sample students, clearly labelled as preview data.
-      setStudents(sampleBatchStudents);
-      selectStudent(sampleBatchStudents[0]);
-      setPreviewNote(true);
+    } catch (error) {
+      onToast?.({ type: "error", message: error.message || "Batch evaluation failed." });
     } finally {
-      setTimeout(() => { setEvaluating(false); setBatchPage("dashboard"); setView("batch"); }, 900);
+      setTimeout(() => {
+        setEvaluating(false);
+        if (completed) { setBatchPage("dashboard"); setView("batch"); }
+      }, 900);
     }
   }
 

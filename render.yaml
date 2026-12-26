@@ -3,7 +3,7 @@ services:
     name: automated-grading
     runtime: docker
     plan: free
-    branch: deploy-render
+    branch: main
     dockerfilePath: ./Dockerfile
     envVars:
       - key: GRADING_LLM_PROVIDER

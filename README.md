@@ -179,6 +179,7 @@ The system can fall back to lexical question matching if semantic retrieval cann
 | --- | --- | --- |
 | GET | `/api/health` | Service health check |
 | POST | `/api/submissions` | Upload a PDF and run the complete pipeline |
+| POST | `/api/batch-submissions` | Upload a ZIP of registration-number PDFs and grade the batch |
 | POST | `/api/extract` | Extract PDF content and code |
 | POST | `/api/grade` | Grade an existing extraction |
 | POST | `/api/analyze` | Run standalone static analysis |
