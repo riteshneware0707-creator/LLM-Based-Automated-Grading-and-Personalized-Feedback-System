@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Code2, Moon, Printer, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
+import { CheckCircle2, Code2, Moon, ShieldCheck, Sparkles, Sun, Target, XCircle } from "lucide-react";
 import { PIPELINE_STAGES } from "./contracts";
 import UploadCard from "./components/UploadCard";
 import PipelineProgress from "./components/PipelineProgress";
@@ -31,7 +31,7 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [backendStatus, setBackendStatus] = useState("checking");
   const [teacherDataError, setTeacherDataError] = useState(false);
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "light");
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const resultsRef = useRef(null);
   const themeMenuRef = useRef(null);
@@ -40,7 +40,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     try { localStorage.setItem("grading-theme", theme); } catch { /* private mode */ }
     document.querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", theme === "dark" ? "#0f0f10" : theme === "exam" ? "#FFF6E5" : "#f6f1e7");
+      ?.setAttribute("content", theme === "dark" ? "#141310" : "#F5F2EA");
   }, [theme]);
 
   useEffect(() => {
@@ -181,15 +181,15 @@ export default function App() {
               {backendStatus === "online" ? "Service online" : backendStatus === "offline" ? "Service offline" : "Checking service"}
             </span>
             <div className="theme-picker" ref={themeMenuRef}>
-              {theme === "dark" ? <Moon size={16} /> : theme === "exam" ? <Target size={16} /> : <Sun size={16} />}
+              {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
               <button type="button" className="theme-trigger" onClick={() => setThemeMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={themeMenuOpen}>
-                {theme === "exam" ? "Exam Hall" : theme[0].toUpperCase() + theme.slice(1)}
+                {theme === "dark" ? "Exam Hall Dark" : "Exam Hall Light"}
               </button>
               {themeMenuOpen && <div className="theme-menu" role="menu">
-                {["light", "dark", "exam"].map((option) => (
+                {["light", "dark"].map((option) => (
                   <button key={option} type="button" role="menuitemradio" aria-checked={theme === option} className={theme === option ? "is-selected" : ""}
                     onClick={() => { setTheme(option); setThemeMenuOpen(false); }}>
-                    {option === "exam" ? "Exam Hall" : option[0].toUpperCase() + option.slice(1)}
+                    {option === "dark" ? "Exam Hall Dark" : "Exam Hall Light"}
                   </button>
                 ))}
               </div>}
@@ -250,9 +250,6 @@ export default function App() {
                 <div className="result-transition" role="status">
                   <span className="result-transition-icon"><CheckCircle2 size={17} /></span>
                   <span className="result-transition-text"><strong>Assessment complete</strong><small>Your submission has been reviewed and the results are ready.</small></span>
-                  <button type="button" className="btn btn-outline print-btn" onClick={() => window.print()}>
-                    <Printer size={14} /> Print results
-                  </button>
                 </div>
                 <SubmissionDetails metadata={result.submission_metadata} />
                 {blocks.length === 0 ? (

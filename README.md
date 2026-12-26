@@ -16,7 +16,7 @@ An end-to-end grading workspace for programming-submission PDFs. A student or te
 - SQLite storage for submissions, grades, review decisions, and analytics.
 - Low-confidence review queue with teacher accept/override actions.
 - Student and teacher views in the frontend.
-- Light, dark, and Exam Hall visual themes.
+- Exam Hall Light and Exam Hall Dark visual themes (the only two themes).
 - VS Code-style code viewer with syntax colors, language selection, line numbers, and collapse/expand controls.
 - Animated upload, processing, and results transitions.
 

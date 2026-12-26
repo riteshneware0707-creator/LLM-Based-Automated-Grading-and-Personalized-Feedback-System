@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f6f1e7" />
+    <meta name="theme-color" content="#F5F2EA" />
     <meta name="description" content="Upload a programming-submission PDF and get a rubric-based score, test evidence, and personalised feedback." />
     <title>Automated Grading — LLM-Based Assessment</title>
     <script>
@@ -12,8 +12,9 @@
         var stored = null;
         try { stored = localStorage.getItem("grading-theme"); } catch (e) {}
         var prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        // Only two themes: Exam Hall Light and Exam Hall Dark.
         document.documentElement.dataset.theme =
-          stored === "dark" || stored === "light" || stored === "exam"
+          stored === "dark" || stored === "light"
             ? stored
             : prefersDark ? "dark" : "light";
       })();
