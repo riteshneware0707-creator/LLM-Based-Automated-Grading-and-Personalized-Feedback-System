@@ -102,8 +102,23 @@ export default function App() {
     form.append("file", file);
     try {
       const res = await fetch("/api/submissions", { method: "POST", body: form });
-      const payload = await res.json();
-      if (!res.ok) throw new Error(payload.detail || "Unable to grade this PDF.");
+      // Some proxy/server failures return an empty body or HTML instead of JSON.
+      // Reading the body safely keeps the UI from masking the actual error with
+      // "Unexpected end of JSON input".
+      const body = await res.text();
+      let payload = null;
+      try {
+        payload = body ? JSON.parse(body) : null;
+      } catch {
+        payload = null;
+      }
+      if (!res.ok) {
+        const detail = payload?.detail || payload?.message || body?.trim();
+        throw new Error(detail || `Unable to grade this PDF (HTTP ${res.status}).`);
+      }
+      if (!payload) {
+        throw new Error("The grading service returned an empty response. Check that the backend is running on port 8011.");
+      }
       setResult(payload.extraction);
       setGrade(payload.grade);
       refreshTeacherData();

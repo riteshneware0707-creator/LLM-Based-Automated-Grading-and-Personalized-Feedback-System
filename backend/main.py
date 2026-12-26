@@ -1,5 +1,7 @@
 import ast
+import logging
 import re
+import traceback
 import unicodedata
 from collections import Counter
 from typing import Any
@@ -17,6 +19,20 @@ from pipeline import grade_extraction
 from static_analysis import analyze_code
 
 app = FastAPI(title="Automated Grading — PDF Ingestion", version="0.1.0")
+logger = logging.getLogger("uvicorn.error")
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(_request: Request, error: Exception) -> JSONResponse:
+    """Keep API failures JSON-shaped and record the real server-side cause."""
+    logger.error("Unhandled grading request failure: %s\n%s", error, traceback.format_exc())
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "The grading service failed while processing this PDF.",
+            "error_type": type(error).__name__,
+        },
+    )
 
 
 @app.exception_handler(SandboxUnavailableError)
