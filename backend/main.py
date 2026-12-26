@@ -819,10 +819,23 @@ async def create_batch_submission(
         rubric_rows = json.loads(rubric) if rubric else []
     except json.JSONDecodeError as error:
         raise HTTPException(status_code=422, detail="The rubric payload is invalid JSON.") from error
-    rubric_text = "\n".join(
-        f"{row.get('description', row.get('id', 'Criterion'))}: {float(row.get('max', row.get('max_marks', 0)))}"
-        for row in rubric_rows if isinstance(row, dict)
-    )
+    rubric_lines = []
+    for row in rubric_rows:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("description") or row.get("label") or row.get("id") or row.get("key") or "Criterion"
+        raw_max = row.get("max", row.get("max_marks"))
+        try:
+            max_marks = float(raw_max)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=422,
+                detail=f"Rubric mark for '{label}' must be a number.",
+            )
+        if max_marks < 0:
+            raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' cannot be negative.")
+        rubric_lines.append(f"{label}: {max_marks}")
+    rubric_text = "\n".join(rubric_lines)
 
     students = []
     errors = []
