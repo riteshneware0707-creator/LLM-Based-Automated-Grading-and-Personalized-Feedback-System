@@ -9,4 +9,4 @@ services:
       - key: GRADING_LLM_PROVIDER
         value: evidence
       - key: GRADING_REQUIRE_DOCKER
-        value: "true"
+        value: "false"

@@ -72,7 +72,8 @@ export default function TeacherDashboard({ onToast }) {
       if (!res.ok) {
         const detail = payload?.detail;
         const message = typeof detail === "string" ? detail : detail?.message;
-        throw new Error(message || `Batch evaluation failed (HTTP ${res.status}). Start the backend on port 8011 or redeploy the latest backend.`);
+        const fileErrors = detail?.errors?.map((item) => `${item.filename}: ${item.error}`).join("; ");
+        throw new Error(fileErrors || message || `Batch evaluation failed (HTTP ${res.status}). Start the backend on port 8011 or redeploy the latest backend.`);
       }
       if (!payload) throw new Error("The batch endpoint returned an empty response.");
       if (Array.isArray(payload.students) && payload.students.length) {
