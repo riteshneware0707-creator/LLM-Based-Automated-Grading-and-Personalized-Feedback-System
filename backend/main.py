@@ -6,6 +6,7 @@ import re
 import traceback
 import unicodedata
 import zipfile
+import os
 from collections import Counter
 from typing import Any
 
@@ -47,7 +48,7 @@ async def sandbox_unavailable(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[origin.strip() for origin in os.getenv("GRADING_CORS_ORIGINS", "http://localhost:5173").split(",") if origin.strip()],
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )

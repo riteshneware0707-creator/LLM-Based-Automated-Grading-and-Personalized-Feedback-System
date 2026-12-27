@@ -3,6 +3,7 @@ import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive,
 import { sampleBatchStudents } from "../mockData";
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
+import { apiUrl } from "../api";
 
 // Main Teacher interface: faculty uploads ONE zip with all submissions,
 // then an evaluation dashboard for every student, with the teacher review
@@ -64,7 +65,7 @@ export default function TeacherDashboard({ onToast }) {
       form.append("file", file);
       if (rubricFile) form.append("rubric_file", rubricFile);
       if (rubricText.trim()) form.append("rubric_text", rubricText.trim());
-      const res = await fetch("/api/batch-submissions", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/batch-submissions"), { method: "POST", body: form });
       const responseText = await res.text();
       let payload = null;
       try { payload = responseText ? JSON.parse(responseText) : null; } catch { /* handled below */ }

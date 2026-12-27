@@ -9,6 +9,7 @@ import ExtractedSections from "./components/ExtractedSections";
 import SubmissionDetails from "./components/SubmissionDetails";
 import TeacherDashboard from "./components/TeacherDashboard";
 import StudentView from "./components/StudentView";
+import { apiUrl } from "./api";
 
 function Toast({ toast }) {
   if (!toast) return null;
@@ -79,7 +80,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/health")
+    fetch(apiUrl("/api/health"))
       .then((res) => { if (!cancelled) setBackendStatus(res.ok ? "online" : "offline"); })
       .catch(() => { if (!cancelled) setBackendStatus("offline"); });
     return () => { cancelled = true; };
@@ -104,7 +105,7 @@ export default function App() {
     const form = new FormData();
     form.append("file", file);
     try {
-      const res = await fetch("/api/submissions", { method: "POST", body: form });
+      const res = await fetch(apiUrl("/api/submissions"), { method: "POST", body: form });
       // Some proxy/server failures return an empty body or HTML instead of JSON.
       // Reading the body safely keeps the UI from masking the actual error with
       // "Unexpected end of JSON input".
