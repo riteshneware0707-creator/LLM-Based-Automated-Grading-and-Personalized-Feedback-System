@@ -48,14 +48,14 @@ async def sandbox_unavailable(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
+    allow_origins=sorted({
         origin.strip()
-        for origin in os.getenv(
-            "GRADING_CORS_ORIGINS",
-            "http://localhost:5173,https://frontend-zeta-blond-j281u8bbel.vercel.app",
+        for origin in (
+            os.getenv("GRADING_CORS_ORIGINS", "")
+            + ",http://localhost:5173,https://frontend-zeta-blond-j281u8bbel.vercel.app"
         ).split(",")
         if origin.strip()
-    ],
+    }),
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
