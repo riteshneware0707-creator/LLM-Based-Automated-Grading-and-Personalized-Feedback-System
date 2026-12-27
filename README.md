@@ -190,6 +190,10 @@ The system can fall back to lexical question matching if semantic retrieval cann
 
 The frontend proxies `/api` requests to `http://localhost:8011` during development.
 
+For a hosted deployment, set `VITE_API_URL` to the public backend URL. When it is
+unset, the frontend uses same-origin `/api` requests, which is appropriate for
+local development through the Vite proxy.
+
 ## Generate and try sample PDFs
 
 ```bash
@@ -214,6 +218,63 @@ Frontend production build:
 cd frontend
 npm run build
 ```
+
+## Production deployment
+
+The application uses a two-service deployment model:
+
+```text
+Vercel  -> React/Vite frontend
+Render  -> FastAPI backend, PDF processing, grading, and storage
+```
+
+Vercel is not used for the Python grading service because grading performs PDF
+and ZIP processing, sandboxed program execution, and database operations.
+
+### Deploy the backend to Render
+
+The repository includes `render.yaml` and `Dockerfile`. Create a Render Web
+Service from this repository and deploy the `main` branch. The service starts
+the backend using the Render-provided `PORT` value. Recommended environment
+variables are:
+
+| Variable | Value |
+| --- | --- |
+| `GRADING_LLM_PROVIDER` | `evidence` |
+| `GRADING_REQUIRE_DOCKER` | `true` |
+
+After deployment, verify the backend at:
+
+```text
+https://<render-service>.onrender.com/api/health
+```
+
+### Deploy the frontend to Vercel
+
+Import the repository into Vercel with these settings:
+
+| Setting | Value |
+| --- | --- |
+| Root directory | `frontend` |
+| Build command | `npm run build` |
+| Output directory | `dist` |
+
+Set this production environment variable in Vercel:
+
+```text
+VITE_API_URL=https://<render-service>.onrender.com
+```
+
+The backend must allow the Vercel origin through `GRADING_CORS_ORIGINS` when
+the frontend and backend are hosted on different domains. Use a comma-separated
+list for multiple origins, for example:
+
+```text
+GRADING_CORS_ORIGINS=https://<vercel-project>.vercel.app,http://localhost:5173
+```
+
+Redeploy the frontend after changing `VITE_API_URL`. Confirm the deployed
+frontend is online and that the backend health endpoint returns `{"status":"ok"}`.
 
 ## Security and deployment notes
 
