@@ -10,7 +10,7 @@ from collections import Counter
 from typing import Any
 
 import pymupdf as fitz
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -750,6 +750,8 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     """Translate the normal grading result into the teacher dashboard contract."""
     match = REGISTRATION_NUMBER.match(filename)
     regno = filename[:-4].upper()
+    name_match = re.search(r"(?im)^\s*name\s*:\s*(.+)$", extraction.get("extracted_text", ""))
+    student_name = name_match.group(1).strip() if name_match else (f"Student {match.group('number')}" if match else regno)
     test_summary = grade.get("test_summary") or {}
     analysis = grade.get("static_analysis") or {}
     code_blocks = extraction.get("code_blocks") or []
@@ -759,7 +761,7 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     status = "Needs review" if grade.get("needs_faculty_review") else "LLM graded"
     return {
         "regno": regno,
-        "name": regno if not match else f"Student {match.group('number')}",
+        "name": student_name,
         "status": status,
         "llmMarks": grade.get("total_score", 0),
         "maxMarks": grade.get("max_score", 10),
@@ -772,10 +774,11 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
             "testsTotal": test_summary.get("total", 0),
             "syntaxOk": analysis.get("syntax_ok", True),
             "functionsUsed": len(analysis.get("functions", [])),
-            "functionsRequired": 0,
+            "functionsRequired": 1,
             "whitelistOk": not bool(analysis.get("banned_terms", [])),
         },
         "testResults": test_summary.get("results", []),
+        "rubricBreakdown": grade.get("criterion_evaluations", []),
         "submission": {
             "fileName": filename,
             "language": grade.get("language") or "Unknown",
@@ -787,9 +790,17 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
 
 @app.post("/api/batch-submissions")
 async def create_batch_submission(
-    file: UploadFile = File(...), rubric: str = ""
+    file: UploadFile = File(...),
+    rubric: str = Form(""),
+    rubric_text: str = Form(""),
+    rubric_file: UploadFile | None = File(None),
 ) -> dict[str, Any]:
-    """Extract and grade every registration-number PDF in one ZIP archive."""
+    """Grade every PDF in one ZIP against the teacher-provided rubric.
+
+    Rubric precedence: teacher's rubric file/text supplied with this upload,
+    then a rubric section inside each submission PDF, then the default rubric.
+    The website does not define the rubric; the teacher provides it.
+    """
     filename = (file.filename or "").lower()
     if not filename.endswith(".zip"):
         raise HTTPException(status_code=415, detail="Upload a ZIP file.")
@@ -815,27 +826,34 @@ async def create_batch_submission(
             detail="Each PDF must be named like 25BCE2341.pdf. Invalid files: " + ", ".join(invalid_names[:5]),
         )
 
-    try:
-        rubric_rows = json.loads(rubric) if rubric else []
-    except json.JSONDecodeError as error:
-        raise HTTPException(status_code=422, detail="The rubric payload is invalid JSON.") from error
-    rubric_lines = []
-    for row in rubric_rows:
-        if not isinstance(row, dict):
-            continue
-        label = row.get("description") or row.get("label") or row.get("id") or row.get("key") or "Criterion"
-        raw_max = row.get("max", row.get("max_marks"))
+    teacher_rubric = (rubric_text or "").strip()
+    if rubric_file is not None and rubric_file.filename:
+        raw = await rubric_file.read()
+        if rubric_file.filename.lower().endswith(".pdf"):
+            teacher_rubric = parse_pdf(raw).get("extracted_text", "").strip()
+        else:
+            teacher_rubric = raw.decode("utf-8", errors="replace").strip()
+    if not teacher_rubric and rubric:
+        # Backwards compat: JSON list of {label, max} criteria.
         try:
-            max_marks = float(raw_max)
-        except (TypeError, ValueError):
-            raise HTTPException(
-                status_code=422,
-                detail=f"Rubric mark for '{label}' must be a number.",
-            )
-        if max_marks < 0:
-            raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' cannot be negative.")
-        rubric_lines.append(f"{label}: {max_marks}")
-    rubric_text = "\n".join(rubric_lines)
+            rubric_rows = json.loads(rubric)
+        except json.JSONDecodeError as error:
+            raise HTTPException(status_code=422, detail="The rubric payload is invalid JSON.") from error
+        if not isinstance(rubric_rows, list):
+            raise HTTPException(status_code=422, detail="The rubric payload must be a list of criteria.")
+        lines = []
+        for row in rubric_rows:
+            if not isinstance(row, dict):
+                continue
+            label = row.get("description") or row.get("label") or row.get("id") or row.get("key") or "Criterion"
+            try:
+                max_marks = float(row.get("max", row.get("max_marks")))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' must be a number.")
+            if max_marks < 0:
+                raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' cannot be negative.")
+            lines.append(f"{label}: {max_marks}")
+        teacher_rubric = "\n".join(lines)
 
     students = []
     errors = []
@@ -847,9 +865,9 @@ async def create_batch_submission(
                 raise HTTPException(status_code=422, detail="PDF is too large or has an invalid PDF signature.")
             extraction = parse_pdf(pdf_bytes)
             extraction["filename"] = short_name
-            if rubric_text:
-                extraction["sections"]["rubric"] = rubric_text
-            grade_result = grade_extraction(extraction, short_name)
+            if teacher_rubric:
+                extraction.setdefault("sections", {})["rubric"] = teacher_rubric
+            grade_result = grade_extraction(extraction, short_name, teacher_rubric=teacher_rubric)
             students.append(_batch_student(short_name, extraction, grade_result))
         except HTTPException as error:
             errors.append({"filename": short_name, "error": error.detail})

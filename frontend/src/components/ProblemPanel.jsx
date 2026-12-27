@@ -99,15 +99,43 @@ export function TokenUsage({ tokens, label = "Tokens used for grading" }) {
 
 // Rubric breakdown: one row per rubric criterion, marks earned against its max.
 // Replaces showing correctness and mark distribution as two separate blocks.
-export function RubricBreakdown({ student, rubric = markDistribution }) {
+export function RubricBreakdown({ student }) {
   if (!student) return null;
-  const c = student.correctness;
-  const maxFor = (key, fallback) => Number(rubric.find((r) => r.key === key)?.max ?? fallback) || 0;
+  const criteria = student.rubricBreakdown || student.grade?.criterion_evaluations || [];
+  if (criteria.length) {
+    return (
+      <ul className="criteria eval-list">
+        {criteria.map((c) => {
+          const max = Number(c.max_marks) || 0;
+          const earned = Math.min(Number(c.marks_awarded) || 0, max);
+          const ok = max > 0 && earned >= max;
+          return (
+            <li key={c.criterion_id || c.description} className="criterion">
+              <div className="criterion-head">
+                <span className="criterion-title">
+                  <span className={ok ? "ok" : "bad-ic"}>{ok ? <Check size={14} /> : <X size={14} />}</span>
+                  {" "}{c.description}
+                  {c.justification && <small className="muted"> · {c.justification}</small>}
+                </span>
+                <strong>{earned.toFixed(1)}<small>/{max}</small></strong>
+              </div>
+              <div className="bar"><span className="full" style={{ width: `${max ? (earned / max) * 100 : 0}%` }} /></div>
+              {c.errors?.length > 0 && (
+                <ul className="criterion-errors">{c.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+  const c = student.correctness || {};
+  const ratio = (a, b) => (b > 0 ? Math.min(a / b, 1) : 0);
   const rows = [
-    { label: "Correctness", detail: `${c.testsPassed}/${c.testsTotal} test cases passed`, earned: maxFor("correctness", 6) * (c.testsPassed / c.testsTotal), max: maxFor("correctness", 6), ok: c.testsPassed === c.testsTotal },
-    { label: "Syntax", detail: c.syntaxOk ? "Parses and runs" : "Syntax error", earned: c.syntaxOk ? maxFor("syntax", 1.5) : 0, max: maxFor("syntax", 1.5), ok: c.syntaxOk },
-    { label: "Required functions", detail: `${c.functionsUsed}/${c.functionsRequired} used`, earned: maxFor("functions", 1.5) * (c.functionsUsed / c.functionsRequired), max: maxFor("functions", 1.5), ok: c.functionsUsed === c.functionsRequired },
-    { label: "Whitelist terms", detail: c.whitelistOk ? "Used, no banned term" : "Banned term found", earned: c.whitelistOk ? maxFor("whitelist", 1) : 0, max: maxFor("whitelist", 1), ok: c.whitelistOk },
+    { label: "Correctness", detail: c.testsTotal ? `${c.testsPassed}/${c.testsTotal} test cases passed` : "No test cases matched — needs teacher review", earned: 6 * ratio(c.testsPassed, c.testsTotal), max: 6, ok: c.testsTotal > 0 && c.testsPassed === c.testsTotal },
+    { label: "Syntax", detail: c.syntaxOk ? "Parses and runs" : "Syntax error", earned: c.syntaxOk ? 1.5 : 0, max: 1.5, ok: !!c.syntaxOk },
+    { label: "Required functions", detail: `${c.functionsUsed || 0}/${c.functionsRequired || 0} used`, earned: 1.5 * ratio(c.functionsUsed, c.functionsRequired), max: 1.5, ok: c.functionsRequired > 0 && c.functionsUsed >= c.functionsRequired },
+    { label: "Whitelist terms", detail: c.whitelistOk ? "Used, no banned term" : "Banned term found", earned: c.whitelistOk ? 1 : 0, max: 1, ok: !!c.whitelistOk },
   ];
   return (
     <ul className="criteria eval-list">
@@ -120,7 +148,7 @@ export function RubricBreakdown({ student, rubric = markDistribution }) {
             </span>
             <strong>{r.earned.toFixed(1)}<small>/{r.max}</small></strong>
           </div>
-          <div className="bar"><span className="full" style={{ width: `${(r.earned / r.max) * 100}%` }} /></div>
+          <div className="bar"><span className="full" style={{ width: `${r.max ? (r.earned / r.max) * 100 : 0}%` }} /></div>
         </li>
       ))}
     </ul>

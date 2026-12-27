@@ -32,11 +32,9 @@ def _grade_one(
     language = (static_analysis or {}).get("language") or language
 
     # Module 5: sandboxed execution against the matched test cases
-    test_cases = (
-        explicit_test_cases
-        if explicit_test_cases is not None
-        else (bank_entry or {}).get("test_cases", [])
-    )
+    # An empty explicit list means "none extracted", not "run no tests":
+    # fall back to the matched question-bank test cases.
+    test_cases = explicit_test_cases or (bank_entry or {}).get("test_cases", [])
     test_summary = run_tests(code, test_cases, language=language) if code else {
         "passed": 0, "total": 0, "pass_rate": None,
         "first_failure": "No code was extracted", "results": [],
@@ -112,7 +110,7 @@ def _grade_one(
 
 
 def _grade_multiple_questions(
-    extraction: dict[str, Any], filename: str
+    extraction: dict[str, Any], filename: str, teacher_rubric: str = ""
 ) -> dict[str, Any]:
     question_results: list[dict[str, Any]] = []
     for question in extraction["questions"]:
@@ -120,7 +118,8 @@ def _grade_multiple_questions(
             **extraction,
             "sections": {
                 "question": question["question"],
-                "rubric": question["rubric"],
+                # Teacher-provided rubric wins over any rubric in the PDF.
+                "rubric": teacher_rubric or question["rubric"],
                 "answer_key": "",
                 "student_answer": question["student_answer"],
             },
@@ -249,10 +248,17 @@ def _grade_multiple_questions(
     return grade
 
 
-def grade_extraction(extraction: dict[str, Any], filename: str = "") -> dict[str, Any]:
+def grade_extraction(
+    extraction: dict[str, Any], filename: str = "", teacher_rubric: str = ""
+) -> dict[str, Any]:
     questions = extraction.get("questions") or []
     if questions:
-        return _grade_multiple_questions(extraction, filename)
+        return _grade_multiple_questions(extraction, filename, teacher_rubric)
+    if teacher_rubric:
+        extraction = {
+            **extraction,
+            "sections": {**extraction.get("sections", {}), "rubric": teacher_rubric},
+        }
 
     grade = _grade_one(extraction)
     # Module 11: persist

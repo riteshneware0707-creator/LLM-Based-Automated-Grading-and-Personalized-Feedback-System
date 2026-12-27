@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Upload, Users } from "lucide-react";
-import { rubricCriteria, sampleBatchStudents } from "../mockData";
+import { sampleBatchStudents } from "../mockData";
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 
 // Main Teacher interface: faculty uploads ONE zip with all submissions,
@@ -16,22 +16,11 @@ export default function TeacherDashboard({ onToast }) {
   const [view, setView] = useState("batch"); // "batch" dashboard | "student" individual work
   const [batchPage, setBatchPage] = useState("upload"); // page 1: upload ZIP, page 2: dashboard
   const inputRef = useRef(null);
-  // Editable rubric: faculty sets criterion marks before grading.
-  // Saved in the browser and sent with the ZIP when the backend is connected.
-  const [rubric, setRubric] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("grading-rubric") || "null");
-      if (Array.isArray(saved) && saved.length === rubricCriteria.length) return saved;
-    } catch { /* use default rubric */ }
-    return rubricCriteria;
-  });
-  useEffect(() => {
-    try { localStorage.setItem("grading-rubric", JSON.stringify(rubric)); } catch { /* ignore */ }
-  }, [rubric]);
-  const rubricTotal = rubric.reduce((sum, c) => sum + (Number(c.max) || 0), 0);
-  function setCriterionMarks(key, value) {
-    setRubric((rows) => rows.map((c) => (c.key === key ? { ...c, max: value === "" ? "" : Math.max(0, Number(value)) } : c)));
-  }
+  // The rubric is provided by the teacher, not defined by the website:
+  // upload a rubric file or paste it. Optional — without one, the rubric
+  // section inside each submission PDF (or the default) is used.
+  const [rubricFile, setRubricFile] = useState(null);
+  const [rubricText, setRubricText] = useState("");
 
   const selected = students.find((s) => s.regno === selectedRegno) || students[0];
   const totalTokens = useMemo(
@@ -72,7 +61,8 @@ export default function TeacherDashboard({ onToast }) {
     try {
       const form = new FormData();
       form.append("file", file);
-      form.append("rubric", JSON.stringify(rubric));
+      if (rubricFile) form.append("rubric_file", rubricFile);
+      if (rubricText.trim()) form.append("rubric_text", rubricText.trim());
       const res = await fetch("/api/batch-submissions", { method: "POST", body: form });
       const responseText = await res.text();
       let payload = null;
@@ -161,22 +151,22 @@ export default function TeacherDashboard({ onToast }) {
 
       <section className="card">
         <div className="card-title">
-          <h2>Rubric</h2>
-          <span className="badge">Total {rubricTotal} marks</span>
+          <h2>Rubric (provided by you)</h2>
+          <span className="badge">Optional</span>
         </div>
-        <p className="muted small">Every submission is graded against this rubric. Edit the marks per criterion before uploading — your rubric is saved and sent with the ZIP.</p>
-        <ul className="rubric-list">
-          {rubric.map((c) => (
-            <li key={c.key}>
-              <span><strong>{c.label}</strong><small>{c.basis}</small></span>
-              <label className="rubric-marks">
-                <input type="number" min="0" step="0.5" value={c.max} aria-label={`${c.label} marks`}
-                  onChange={(e) => setCriterionMarks(c.key, e.target.value)} />
-                <small>marks</small>
-              </label>
-            </li>
-          ))}
-        </ul>
+        <p className="muted small">The rubric comes from the teacher, not this website. Upload your rubric file or paste it below — every submission is graded against it. Leave both empty to use the rubric section inside each submission PDF.</p>
+        <div className="field">
+          <label htmlFor="rubric-file">Rubric file (.txt, .md, .json or .pdf)</label>
+          <input id="rubric-file" type="file" accept=".txt,.md,.json,.pdf"
+            onChange={(e) => setRubricFile(e.target.files?.[0] || null)} />
+          {rubricFile && <small className="muted">{rubricFile.name}</small>}
+        </div>
+        <div className="field">
+          <label htmlFor="rubric-text">Or paste the rubric</label>
+          <textarea id="rubric-text" rows={5} value={rubricText}
+            onChange={(e) => setRubricText(e.target.value)}
+            placeholder={"Correctness: 6\nCorrect syntax: 1.5\nRequired functions used: 1.5\nWhitelist terms used: 1"} />
+        </div>
       </section>
 
       <div className="batch-upload-guide">
@@ -257,7 +247,7 @@ export default function TeacherDashboard({ onToast }) {
                 <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.submission?.language}</h3>
                 <pre className="student-code">{selected.submission?.code}</pre>
                 <h3 className="section-title">Rubric breakdown</h3>
-                <RubricBreakdown student={selected} rubric={rubric} />
+                <RubricBreakdown student={selected} />
                 <h3 className="section-title">LLM feedback</h3>
                 <div className="feedback"><p>{selected.feedback}</p></div>
                 {selected.reviewComment && (

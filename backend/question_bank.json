@@ -1,1 +1,142 @@
-[{"function_name":"calculate_total","id":"q-calculate-total","keywords":["calculate_total","discount","sum of all prices"],"test_cases":[{"call":"calculate_total([100, 50])","expected":135.0,"hidden":false,"id":"t1_normal"},{"call":"calculate_total([])","expected":0,"hidden":true,"id":"t2_empty"},{"call":"calculate_total([200])","expected":180.0,"hidden":false,"id":"t3_single"},{"call":"calculate_total([0, 0])","expected":0.0,"hidden":true,"id":"t4_zero_price"},{"call":"calculate_total([10.5, 20.5])","expected":27.9,"hidden":true,"id":"t5_floats"}],"title":"Calculate total with discount","topics":{"Edge-case handling":"Practice: guard clauses and boundary inputs (empty list, zero, single element)","List indexing safety":"Practice: safe first/last element access without IndexError","Loop logic":"Practice: accumulator patterns and loop invariants","Syntax accuracy":"Practice: Python syntax drills — colons, indentation, brackets"}},{"function_name":"factorial","id":"q-factorial","keywords":["factorial","recursion","recursive"],"test_cases":[{"call":"factorial(5)","expected":120,"hidden":false,"id":"t1_five"},{"call":"factorial(0)","expected":1,"hidden":true,"id":"t2_zero"},{"call":"factorial(1)","expected":1,"hidden":false,"id":"t3_one"},{"call":"factorial(7)","expected":5040,"hidden":true,"id":"t4_seven"}],"title":"Recursive factorial","topics":{"Edge-case handling":"Practice: n = 0 and negative inputs","Recursion base cases":"Practice: base case first, then the recursive step"}}]
+[
+  {
+    "id": "q-total-price",
+    "function_name": "total_price",
+    "keywords": [
+      "total_price",
+      "total price",
+      "discount"
+    ],
+    "title": "Calculate total with discount",
+    "test_cases": [
+      {
+        "id": "test_basic",
+        "description": "Normal list with a 10% discount",
+        "call": "total_price([100, 250, 50], 0.1)",
+        "expected": 360,
+        "hidden": false
+      },
+      {
+        "id": "test_single",
+        "description": "Single item, no discount",
+        "call": "total_price([499], 0)",
+        "expected": 499,
+        "hidden": false
+      },
+      {
+        "id": "test_no_discount",
+        "description": "Multiple items, discount omitted",
+        "call": "total_price([10, 20, 30])",
+        "expected": 60,
+        "hidden": false
+      },
+      {
+        "id": "test_empty_input",
+        "description": "Empty list must not crash (edge case)",
+        "call": "total_price([], 0.1)",
+        "expected": 0,
+        "hidden": true
+      },
+      {
+        "id": "test_full_discount",
+        "description": "100% discount returns zero",
+        "call": "total_price([200, 300], 1)",
+        "expected": 0,
+        "hidden": true
+      }
+    ],
+    "topics": {
+      "Edge-case handling": "Practice: guard clauses and boundary inputs (empty list, zero, single element)",
+      "Loop logic": "Practice: accumulator patterns and loop invariants",
+      "Syntax accuracy": "Practice: Python syntax drills \u2014 colons, indentation, brackets"
+    }
+  },
+  {
+    "function_name": "calculate_total",
+    "id": "q-calculate-total",
+    "keywords": [
+      "calculate_total",
+      "discount",
+      "sum of all prices"
+    ],
+    "test_cases": [
+      {
+        "call": "calculate_total([100, 50])",
+        "expected": 135.0,
+        "hidden": false,
+        "id": "t1_normal"
+      },
+      {
+        "call": "calculate_total([])",
+        "expected": 0,
+        "hidden": true,
+        "id": "t2_empty"
+      },
+      {
+        "call": "calculate_total([200])",
+        "expected": 180.0,
+        "hidden": false,
+        "id": "t3_single"
+      },
+      {
+        "call": "calculate_total([0, 0])",
+        "expected": 0.0,
+        "hidden": true,
+        "id": "t4_zero_price"
+      },
+      {
+        "call": "calculate_total([10.5, 20.5])",
+        "expected": 27.9,
+        "hidden": true,
+        "id": "t5_floats"
+      }
+    ],
+    "title": "Calculate total with discount",
+    "topics": {
+      "Edge-case handling": "Practice: guard clauses and boundary inputs (empty list, zero, single element)",
+      "List indexing safety": "Practice: safe first/last element access without IndexError",
+      "Loop logic": "Practice: accumulator patterns and loop invariants",
+      "Syntax accuracy": "Practice: Python syntax drills \u2014 colons, indentation, brackets"
+    }
+  },
+  {
+    "function_name": "factorial",
+    "id": "q-factorial",
+    "keywords": [
+      "factorial",
+      "recursion",
+      "recursive"
+    ],
+    "test_cases": [
+      {
+        "call": "factorial(5)",
+        "expected": 120,
+        "hidden": false,
+        "id": "t1_five"
+      },
+      {
+        "call": "factorial(0)",
+        "expected": 1,
+        "hidden": true,
+        "id": "t2_zero"
+      },
+      {
+        "call": "factorial(1)",
+        "expected": 1,
+        "hidden": false,
+        "id": "t3_one"
+      },
+      {
+        "call": "factorial(7)",
+        "expected": 5040,
+        "hidden": true,
+        "id": "t4_seven"
+      }
+    ],
+    "title": "Recursive factorial",
+    "topics": {
+      "Edge-case handling": "Practice: n = 0 and negative inputs",
+      "Recursion base cases": "Practice: base case first, then the recursive step"
+    }
+  }
+]

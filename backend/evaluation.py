@@ -62,16 +62,6 @@ class EvidenceEvaluator:
                     f"{(analysis.get('syntax_error') or {}).get('message')}"
                 )
                 justification = "The code does not run, so correctness cannot be demonstrated."
-            elif "correct" in cid:
-                base = pass_rate if pass_rate is not None else (similarity or 0.5)
-                fraction = base
-                if test_summary and test_summary.get("first_failure"):
-                    errors.append(f"Failing test — {test_summary['first_failure']}")
-                justification = (
-                    f"Passed {test_summary['passed']}/{test_summary['total']} test cases."
-                    if test_summary and test_summary.get("total")
-                    else "Judged on structural similarity to the reference solution."
-                )
             elif "syntax" in cid:
                 fraction = 1.0
                 justification = "Code parses and runs without syntax errors."
@@ -86,6 +76,21 @@ class EvidenceEvaluator:
                 if banned:
                     errors.append(f"Banned term used: {', '.join(banned)}")
                 justification = "Whitelist terms used, no banned term." if fraction else "Banned term found."
+            elif "correct" in cid:
+                if pass_rate is not None:
+                    fraction = pass_rate
+                else:
+                    # No test evidence: cap at half marks and flag for review
+                    # (confidence check already marks needs_faculty_review).
+                    fraction = min(similarity or 0.0, 0.5)
+                    errors.append("No test cases matched this question — correctness needs teacher review.")
+                if test_summary and test_summary.get("first_failure"):
+                    errors.append(f"Failing test — {test_summary['first_failure']}")
+                justification = (
+                    f"Passed {test_summary['passed']}/{test_summary['total']} test cases."
+                    if test_summary and test_summary.get("total")
+                    else "No test cases matched; capped at half marks pending teacher review."
+                )
             elif "logic" in cid or "structure" in cid:
                 fraction = similarity if similarity is not None else 0.6
                 # A different-but-correct implementation (e.g. a loop instead
