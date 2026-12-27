@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Upload, Users } from "lucide-react";
 import { sampleBatchStudents } from "../mockData";
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
+import CodeViewer from "./CodeViewer";
 
 // Main Teacher interface: faculty uploads ONE zip with all submissions,
 // then an evaluation dashboard for every student, with the teacher review
@@ -245,7 +246,7 @@ export default function TeacherDashboard({ onToast }) {
                   {" "}· {(selected.tokens.input + selected.tokens.output).toLocaleString()} tokens
                 </p>
                 <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.submission?.language}</h3>
-                <pre className="student-code">{selected.submission?.code}</pre>
+                <CodeViewer code={selected.submission?.code} language={selected.submission?.language} />
                 <h3 className="section-title">Rubric breakdown</h3>
                 <RubricBreakdown student={selected} />
                 <h3 className="section-title">LLM feedback</h3>

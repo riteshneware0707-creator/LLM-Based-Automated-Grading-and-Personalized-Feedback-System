@@ -750,8 +750,16 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     """Translate the normal grading result into the teacher dashboard contract."""
     match = REGISTRATION_NUMBER.match(filename)
     regno = filename[:-4].upper()
-    name_match = re.search(r"(?im)^\s*name\s*:\s*(.+)$", extraction.get("extracted_text", ""))
-    student_name = name_match.group(1).strip() if name_match else (f"Student {match.group('number')}" if match else regno)
+    extracted_name = (extraction.get("submission_metadata") or {}).get("student_name")
+    name_match = re.search(
+        r"(?im)^\s*(?:student|name)\s*:\s*(.+?)(?=\s+\|\s+|$)",
+        extraction.get("extracted_text", ""),
+    )
+    student_name = (
+        extracted_name
+        or (name_match.group(1).strip() if name_match else None)
+        or (f"Student {match.group('number')}" if match else regno)
+    )
     test_summary = grade.get("test_summary") or {}
     analysis = grade.get("static_analysis") or {}
     code_blocks = extraction.get("code_blocks") or []
