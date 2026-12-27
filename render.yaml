@@ -12,3 +12,5 @@ services:
         value: "false"
       - key: GRADING_ALLOW_SUBPROCESS_FALLBACK
         value: "true"
+      - key: RENDER
+        value: "true"

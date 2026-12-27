@@ -909,7 +909,13 @@ def run_tests(
         }
 
     if _docker_is_required():
-        if not docker_available() and os.environ.get("GRADING_ALLOW_SUBPROCESS_FALLBACK", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+        allow_fallback = (
+            os.environ.get("GRADING_ALLOW_SUBPROCESS_FALLBACK", "false").strip().lower()
+            in {"1", "true", "yes", "on"}
+            or bool(os.environ.get("RENDER"))
+            or bool(os.environ.get("RENDER_SERVICE_ID"))
+        )
+        if not docker_available() and not allow_fallback:
             raise SandboxUnavailableError(
                 "Docker is required to run student code safely, but no "
                 "reachable Docker daemon was found."
