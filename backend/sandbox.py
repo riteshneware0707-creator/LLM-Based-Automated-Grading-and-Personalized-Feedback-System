@@ -909,12 +909,12 @@ def run_tests(
         }
 
     if _docker_is_required():
-        if not docker_available():
+        if not docker_available() and os.environ.get("GRADING_ALLOW_SUBPROCESS_FALLBACK", "false").strip().lower() not in {"1", "true", "yes", "on"}:
             raise SandboxUnavailableError(
                 "Docker is required to run student code safely, but no "
                 "reachable Docker daemon was found."
             )
-        runner = "docker"
+        runner = "docker" if docker_available() else "subprocess"
     elif use_docker is not None:
         runner = "docker" if use_docker else "subprocess"
     else:

@@ -16,6 +16,7 @@ RUN useradd --create-home appuser && chown -R appuser /app
 USER appuser
 ENV GRADING_LLM_PROVIDER=evidence \
     GRADING_REQUIRE_DOCKER=false \
+    GRADING_ALLOW_SUBPROCESS_FALLBACK=true \
     GRADING_DB_PATH=/tmp/grading.db
 EXPOSE 8000
 CMD ["sh", "-c", "cd backend && uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -10,3 +10,5 @@ services:
         value: evidence
       - key: GRADING_REQUIRE_DOCKER
         value: "false"
+      - key: GRADING_ALLOW_SUBPROCESS_FALLBACK
+        value: "true"
