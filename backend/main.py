@@ -796,6 +796,9 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
             "testsPassed": q_tests.get("passed", 0),
             "testsTotal": q_tests.get("total", 0),
             "testResults": q_tests.get("results", []),
+            "testCases": result.get("test_cases", []),
+            "requiredFunction": result.get("required_function"),
+            "bannedTerms": (result.get("static_analysis") or {}).get("banned_terms", []),
             "rubricBreakdown": result.get("criterion_evaluations", []),
         })
     input_tokens = max(1, len(extraction.get("extracted_text", "")) // 4)
@@ -821,6 +824,21 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
             "whitelistOk": not bool(analysis.get("banned_terms", [])),
         },
         "testResults": test_summary.get("results", []),
+        "testCases": grade.get("test_cases", []),
+        "problem": {
+            "id": grade.get("question_id"),
+            "title": (
+                grade.get("question_title")
+                or (extracted_questions[0].get("title") if extracted_questions else "")
+            ),
+            "description": (
+                extracted_questions[0].get("question")
+                if extracted_questions
+                else (extraction.get("sections") or {}).get("question", "")
+            ),
+            "requiredFunction": grade.get("required_function"),
+            "bannedTerms": analysis.get("banned_terms", []),
+        },
         "rubricBreakdown": grade.get("criterion_evaluations", []),
         "submission": {
             "fileName": filename,

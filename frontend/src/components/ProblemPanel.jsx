@@ -1,39 +1,66 @@
 import { Check, Coins, ListChecks, Scale, X } from "lucide-react";
-import { markDistribution, sampleProblem } from "../mockData";
+import { markDistribution } from "../mockData";
 
-// Shared by Teacher and Student: problem, test-case descriptions,
-// fixed mark distribution, correctness basis and token usage.
-export function TestCaseList({ student }) {
-  const results = Object.fromEntries((student?.testResults || []).map((t) => [t.id, t.passed]));
+// Shared by Teacher and Student: submission-specific test details,
+// mark distribution, correctness basis and token usage.
+export function TestCaseList({
+  student,
+  testCases = student?.testCases || [],
+  testResults = student?.testResults || [],
+  problem = student?.problem || {},
+}) {
+  if (!testCases.length && !testResults.length && !problem.description) return null;
+  const results = Object.fromEntries(testResults.map((test) => [test.id, test]));
+  const cases = testCases.length
+    ? testCases
+    : testResults.map((test) => ({ id: test.id, hidden: test.hidden }));
+  const bannedTerms = problem.bannedTerms || [];
   return (
     <section className="card">
       <div className="card-title">
-        <h2><ListChecks size={17} /> {sampleProblem.id} · {sampleProblem.title}</h2>
-        <span className="badge">{sampleProblem.testCases.length} test cases</span>
+        <h2><ListChecks size={17} /> {problem.title || "Test execution"}</h2>
+        <span className="badge">{cases.length} test cases</span>
       </div>
-      <p className="muted">{sampleProblem.description}</p>
+      {problem.description && <p className="muted">{problem.description}</p>}
       <ul className="test-case-list">
-        {sampleProblem.testCases.map((t) => {
-          const passed = results[t.id];
+        {cases.map((test, index) => {
+          const result = results[test.id];
+          const passed = result?.passed;
+          const label = test.hidden ? `Hidden case ${index + 1}` : test.description || test.id;
+          const details = [];
+          if (!test.hidden && test.call) details.push(`Call: ${test.call}`);
+          else if (!test.hidden && test.input != null) {
+            details.push(`Input: ${typeof test.input === "string" ? test.input : JSON.stringify(test.input)}`);
+          }
+          if (!test.hidden && test.expected != null) {
+            details.push(`Expected: ${typeof test.expected === "string" ? test.expected : JSON.stringify(test.expected)}`);
+          }
+          if (!test.hidden && result?.actual != null) {
+            details.push(`Actual: ${typeof result.actual === "string" ? result.actual : JSON.stringify(result.actual)}`);
+          }
           return (
-            <li key={t.id} className="test-case">
+            <li key={test.id} className="test-case">
               <span className={`test-chip ${passed === undefined ? "" : passed ? "pass" : "fail"}`}>
-                {passed === undefined ? "•" : passed ? <Check size={12} /> : <X size={12} />} {t.id}
-                {t.hidden ? " · hidden" : ""}
+                {passed === undefined ? "•" : passed ? <Check size={12} /> : <X size={12} />} {label}
               </span>
               <span className="test-case-desc">
-                <strong>{t.description}</strong>
-                <small>Input: <code>{t.input}</code> · Expected: <code>{t.expected}</code></small>
+                <strong>{label}</strong>
+                {details.length > 0 && (
+                  <small>{details.map((detail, detailIndex) => (
+                    <span key={detail}>{detailIndex > 0 ? " · " : ""}<code>{detail}</code></span>
+                  ))}</small>
+                )}
               </span>
             </li>
           );
         })}
       </ul>
-      <div className="chips">
-        <span className="chip">Required function: {sampleProblem.requiredFunctions.join(", ")}</span>
-        <span className="chip good">Whitelist: {sampleProblem.whitelistTerms.join(", ")}</span>
-        <span className="chip bad">Banned: {sampleProblem.bannedTerms.join(", ")}</span>
-      </div>
+      {(problem.requiredFunction || bannedTerms.length > 0) && (
+        <div className="chips">
+          {problem.requiredFunction && <span className="chip">Required function: {problem.requiredFunction}</span>}
+          {bannedTerms.length > 0 && <span className="chip bad">Detected banned terms: {bannedTerms.join(", ")}</span>}
+        </div>
+      )}
     </section>
   );
 }

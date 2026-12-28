@@ -335,6 +335,16 @@ export default function TeacherDashboard({ onToast }) {
                         {q.prompt && <p className="muted">{q.prompt}</p>}
                         {q.code && <CodeViewer code={q.code} language={q.language} />}
                         <p className="muted small">Tests: {q.testsPassed}/{q.testsTotal} passed</p>
+                        <TestCaseList
+                          testCases={q.testCases}
+                          testResults={q.testResults}
+                          problem={{
+                            title: q.title,
+                            description: q.prompt,
+                            requiredFunction: q.requiredFunction,
+                            bannedTerms: q.bannedTerms,
+                          }}
+                        />
                         <RubricBreakdown criteria={q.rubricBreakdown} />
                         {q.feedback && <div className="feedback"><p>{q.feedback}</p></div>}
                       </div>

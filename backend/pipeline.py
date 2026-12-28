@@ -10,6 +10,25 @@ from scoring_feedback import confidence_check, generate_feedback, score
 from static_analysis import analyze_code
 
 
+def _display_test_cases(test_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    displayed = []
+    for test in test_cases:
+        hidden = bool(test.get("hidden"))
+        displayed_test = {
+            "id": test["id"],
+            "hidden": hidden,
+            "description": test.get("description", ""),
+        }
+        if not hidden:
+            displayed_test["call"] = test.get("call")
+            displayed_test["input"] = test.get("stdin", test.get("input"))
+            displayed_test["expected"] = test.get(
+                "expected", test.get("expected_output")
+            )
+        displayed.append(displayed_test)
+    return displayed
+
+
 def _grade_one(
     extraction: dict[str, Any],
     explicit_test_cases: list[dict[str, Any]] | None = None,
@@ -94,11 +113,14 @@ def _grade_one(
     grade = {
         **score_result,
         "language": language,
+        "question_title": (bank_entry or {}).get("title", ""),
+        "required_function": (bank_entry or {}).get("function_name"),
         "confidence": confidence["confidence"],
         "needs_faculty_review": confidence["needs_faculty_review"],
         "confidence_reasons": confidence["reasons"],
         "criterion_evaluations": evaluations,
         "test_summary": test_summary,
+        "test_cases": _display_test_cases(test_cases),
         "static_analysis": static_analysis,
         "rubric_criteria": criteria,
         "question_id": (bank_entry or {}).get("id"),
@@ -135,6 +157,7 @@ def _grade_multiple_questions(
         result = _grade_one(question_extraction, question.get("test_cases", []))
         result["question_label"] = question["id"]
         result["question_title"] = question["title"]
+        result["question_prompt"] = question["question"]
         result["code"] = question["code"]
         result["prompt"] = question["question"]
         question_results.append(result)

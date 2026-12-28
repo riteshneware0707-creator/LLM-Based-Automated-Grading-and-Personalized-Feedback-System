@@ -9,6 +9,7 @@ os.environ.setdefault("GRADING_LLM_PROVIDER", "evidence")
 
 from pipeline import grade_extraction
 import pipeline
+from main import _batch_student
 from rubric import parse_rubric
 from sandbox import SandboxUnavailableError, run_tests
 
@@ -131,6 +132,21 @@ def test_feedback_mentions_edge_case_for_buggy():
     topics = [t["topic"] for t in buggy["weak_topics"]]
     assert "Edge-case handling" in topics
     assert buggy["student_feedback"]
+
+
+def test_batch_student_includes_submission_tests_without_hidden_inputs():
+    extraction = extraction_for(CORRECT)
+    grade = grade_extraction(extraction)
+
+    student = _batch_student("25BCE1234.pdf", extraction, grade)
+
+    assert student["problem"]["title"] == "Calculate total with discount"
+    assert student["problem"]["description"] == QUESTION
+    assert student["problem"]["requiredFunction"] == "calculate_total"
+    assert student["testCases"][0]["call"] == "calculate_total([100, 50])"
+    hidden_case = next(case for case in student["testCases"] if case["hidden"])
+    assert "call" not in hidden_case
+    assert "expected" not in hidden_case
 
 
 def test_pipeline_grades_each_question_and_combines_scores(monkeypatch):
