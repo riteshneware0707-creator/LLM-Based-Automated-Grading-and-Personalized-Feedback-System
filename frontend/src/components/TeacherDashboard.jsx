@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
 import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Upload, Users } from "lucide-react";
-import { sampleBatchStudents } from "../mockData";
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
 import { apiUrl } from "../api";
@@ -29,8 +28,8 @@ function questionsOf(student) {
 // then an evaluation dashboard for every student, with the teacher review
 // message + marking panel in the right sidebar.
 export default function TeacherDashboard({ onToast }) {
-  const [students, setStudents] = useState(sampleBatchStudents);
-  const [selectedRegno, setSelectedRegno] = useState(sampleBatchStudents[0].regno);
+  const [students, setStudents] = useState([]);
+  const [selectedRegno, setSelectedRegno] = useState("");
   const [zipName, setZipName] = useState("");
   const [evaluating, setEvaluating] = useState(false);
   const [teacherMarks, setTeacherMarks] = useState("");
@@ -45,7 +44,7 @@ export default function TeacherDashboard({ onToast }) {
   const [rubricFile, setRubricFile] = useState(null);
   const [rubricText, setRubricText] = useState("");
 
-  const selected = students.find((s) => s.regno === selectedRegno) || students[0];
+  const selected = students.find((s) => s.regno === selectedRegno) || students[0] || null;
   const selectedQuestions = questionsOf(selected);
   const isMulti = selectedQuestions.length > 1;
   // Teacher total = sum of per-question teacher marks (LLM marks where
@@ -81,7 +80,7 @@ export default function TeacherDashboard({ onToast }) {
     setView("student");
   }
 
-  const selectedIndex = students.findIndex((s) => s.regno === selected.regno);
+  const selectedIndex = selected ? students.findIndex((s) => s.regno === selected.regno) : -1;
   function stepStudent(delta) {
     const next = students[selectedIndex + delta];
     if (next) selectStudent(next);
@@ -276,13 +275,15 @@ export default function TeacherDashboard({ onToast }) {
       <div className="dashboard-page-head">
         <div>
           <h1>Evaluation dashboard</h1>
-          <p className="muted">{zipName ? `Batch: ${zipName}` : "Sample batch"} · click a student, or View work for their full submission.</p>
+          <p className="muted">{zipName ? `Batch: ${zipName}` : "Review evaluated submissions and teacher feedback."}</p>
         </div>
         <button type="button" className="btn btn-outline" onClick={() => setBatchPage("upload")}>
           <Upload size={14} /> Upload another ZIP
         </button>
       </div>
 
+      {students.length > 0 ? (
+      <>
       <div className="stats">
         <div className="stat"><strong>{students.length}</strong><span>Students evaluated</span></div>
         <div className="stat"><strong>{average}/{students[0]?.maxMarks ?? 10}</strong><span>Average marks</span></div>
@@ -464,6 +465,18 @@ export default function TeacherDashboard({ onToast }) {
         </aside>
         )}
       </div>
+      </>
+      ) : (
+        <section className="card">
+          <div className="empty">
+            <strong>No batch results yet</strong>
+            <span>Upload a ZIP of student submissions to populate this dashboard.</span>
+            <button type="button" className="btn btn-primary" onClick={() => setBatchPage("upload")}>
+              <Upload size={14} /> Upload submissions
+            </button>
+          </div>
+        </section>
+      )}
       </>
       )}
     </section>
