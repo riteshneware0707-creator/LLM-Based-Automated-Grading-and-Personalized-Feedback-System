@@ -24,6 +24,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS submissions (
     id TEXT PRIMARY KEY,
     filename TEXT,
+    registration_number TEXT,
     question_id TEXT,
     created_at TEXT,
     extraction_json TEXT,
@@ -55,6 +56,25 @@ def _connect() -> sqlite3.Connection:
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     connection.executescript(SCHEMA)
+    columns = {
+        row["name"] for row in connection.execute("PRAGMA table_info(submissions)")
+    }
+    if "registration_number" not in columns:
+        connection.execute("ALTER TABLE submissions ADD COLUMN registration_number TEXT")
+        rows = connection.execute(
+            "SELECT id, extraction_json FROM submissions"
+        ).fetchall()
+        for row in rows:
+            extraction = json.loads(row["extraction_json"] or "{}")
+            metadata = extraction.get("submission_metadata") or {}
+            registration_number = str(
+                metadata.get("registration_number") or ""
+            ).strip().upper()
+            if registration_number:
+                connection.execute(
+                    "UPDATE submissions SET registration_number = ? WHERE id = ?",
+                    (registration_number, row["id"]),
+                )
     return connection
 
 
@@ -66,14 +86,19 @@ def save_submission(
     *, filename: str, question_id: str | None, extraction: dict, grade: dict
 ) -> str:
     submission_id = f"sub-{uuid.uuid4().hex[:8]}"
+    metadata = extraction.get("submission_metadata") or {}
+    registration_number = str(
+        metadata.get("registration_number") or ""
+    ).strip().upper() or None
     with _connect() as connection:
         connection.execute(
-            "INSERT INTO submissions (id, filename, question_id, created_at, "
+            "INSERT INTO submissions (id, filename, registration_number, question_id, created_at, "
             "extraction_json, grade_json, total_score, max_score, percent, "
-            "confidence, needs_faculty_review, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "confidence, needs_faculty_review, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 submission_id,
                 filename,
+                registration_number,
                 question_id,
                 _now(),
                 json.dumps(extraction),
@@ -142,7 +167,57 @@ def get_submission(submission_id: str) -> dict[str, Any] | None:
     result = dict(row)
     result["extraction"] = json.loads(result.pop("extraction_json") or "{}")
     result["grade"] = json.loads(result.pop("grade_json") or "{}")
+    result["grade"]["submission_id"] = result["id"]
     return result
+
+
+def get_submission_by_registration_number(registration_number: str) -> dict[str, Any] | None:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT id FROM submissions WHERE upper(registration_number) = ? "
+            "ORDER BY created_at DESC LIMIT 1",
+            (registration_number.strip().upper(),),
+        ).fetchone()
+    return get_submission(row["id"]) if row else None
+
+
+def save_submission_teacher_marking(
+    submission_id: str, *, teacher_marks: float, review_comment: str
+) -> dict[str, Any] | None:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT grade_json FROM submissions WHERE id = ?", (submission_id,)
+        ).fetchone()
+        if not row:
+            return None
+
+        grade = json.loads(row["grade_json"] or "{}")
+        grade["teacher_marks"] = teacher_marks
+        grade["teacher_review_comment"] = review_comment
+        grade["teacher_marked_at"] = _now()
+        action = (
+            "accept"
+            if teacher_marks == grade.get("total_score")
+            else "override"
+        )
+        connection.execute(
+            "UPDATE submissions SET grade_json = ?, status = 'reviewed', "
+            "needs_faculty_review = 0 WHERE id = ?",
+            (json.dumps(grade), submission_id),
+        )
+        connection.execute(
+            "INSERT INTO faculty_overrides (id, submission_id, action, "
+            "corrected_score, note, created_at) VALUES (?,?,?,?,?,?)",
+            (
+                f"ovr-{uuid.uuid4().hex[:8]}",
+                submission_id,
+                action,
+                teacher_marks,
+                review_comment,
+                _now(),
+            ),
+        )
+    return get_submission(submission_id)
 
 
 def review_queue() -> list[dict[str, Any]]:

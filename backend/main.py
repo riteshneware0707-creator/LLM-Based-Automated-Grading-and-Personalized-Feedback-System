@@ -14,7 +14,7 @@ import pymupdf as fitz
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from languages import detect_language, normalize_language
 from sandbox import SandboxUnavailableError
@@ -804,12 +804,13 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     return {
         "regno": regno,
         "name": student_name,
-        "status": status,
+        "status": "Teacher marked" if grade.get("teacher_marks") is not None else status,
         "llmMarks": grade.get("total_score", 0),
         "maxMarks": grade.get("max_score", 10),
-        "teacherMarks": None,
+        "teacherMarks": grade.get("teacher_marks"),
+        "teacherQuestionMarks": grade.get("teacher_question_marks", {}),
         "feedback": grade.get("student_feedback", ""),
-        "reviewComment": "",
+        "reviewComment": grade.get("teacher_review_comment", ""),
         "tokens": {"input": input_tokens, "output": output_tokens},
         "correctness": {
             "testsPassed": test_summary.get("passed", 0),
@@ -930,11 +931,21 @@ async def create_batch_submission(
 @app.get("/api/students/{regno}")
 async def get_student_result(regno: str) -> dict[str, Any]:
     """Student self-lookup: latest graded result for a registration number."""
-    student = storage.get_batch_student(regno.strip().upper())
+    normalized_regno = regno.strip().upper()
+    student = storage.get_batch_student(normalized_regno)
+    if not student:
+        submission = storage.get_submission_by_registration_number(normalized_regno)
+        if submission:
+            student = _batch_student(
+                submission["filename"],
+                submission["extraction"],
+                submission["grade"],
+            )
+            student["regno"] = normalized_regno
     if not student:
         raise HTTPException(
             status_code=404,
-            detail=f"No evaluated submission found for {regno.strip().upper()} yet. "
+            detail=f"No evaluated submission found for {normalized_regno} yet. "
                    "Ask your faculty if the batch has been graded.",
         )
     return {"student": student}
@@ -958,6 +969,51 @@ async def save_teacher_marking(regno: str, request: TeacherMarkingRequest) -> di
     if student is None:
         raise HTTPException(status_code=404, detail="Student result not found. Grade the batch first.")
     return {"student": student}
+
+
+class SingleSubmissionTeacherMarkingRequest(BaseModel):
+    teacherMarks: float = Field(ge=0, allow_inf_nan=False)
+    reviewComment: str = ""
+
+
+@app.post("/api/submissions/{submission_id}/teacher-marking")
+async def save_single_submission_teacher_marking(
+    submission_id: str, request: SingleSubmissionTeacherMarkingRequest
+) -> dict[str, Any]:
+    """Persist teacher marking for an individually uploaded submission."""
+    submission = storage.get_submission(submission_id)
+    if not submission:
+        raise HTTPException(status_code=404, detail="Submission not found.")
+
+    grade = submission["grade"]
+    if request.teacherMarks > grade["max_score"]:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Teacher marks cannot exceed {grade['max_score']}.",
+        )
+    if (
+        request.teacherMarks != grade["total_score"]
+        and not request.reviewComment.strip()
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Add a comment explaining why the marks were changed.",
+        )
+
+    updated = storage.save_submission_teacher_marking(
+        submission_id,
+        teacher_marks=request.teacherMarks,
+        review_comment=request.reviewComment.strip(),
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Submission not found.")
+    if updated.get("registration_number"):
+        student = _batch_student(
+            updated["filename"], updated["extraction"], updated["grade"]
+        )
+        student["regno"] = updated["registration_number"]
+        storage.save_batch_student(student)
+    return {"submission": updated}
 
 
 @app.get("/api/submissions/{submission_id}")

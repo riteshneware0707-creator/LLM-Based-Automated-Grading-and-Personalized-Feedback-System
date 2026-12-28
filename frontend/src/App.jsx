@@ -11,6 +11,8 @@ import TeacherDashboard from "./components/TeacherDashboard";
 import StudentView from "./components/StudentView";
 import { apiUrl } from "./api";
 
+const SINGLE_SUBMISSION_STORAGE_KEY = "grading-single-submission-id";
+
 function Toast({ toast }) {
   if (!toast) return null;
   const Icon = toast.type === "error" ? XCircle : CheckCircle2;
@@ -36,6 +38,7 @@ export default function App() {
   const [singleTeacherMarks, setSingleTeacherMarks] = useState("");
   const [singleReviewComment, setSingleReviewComment] = useState("");
   const [singleSavedMarks, setSingleSavedMarks] = useState(null);
+  const [savingSingleMarking, setSavingSingleMarking] = useState(false);
   const resultsRef = useRef(null);
   const themeMenuRef = useRef(null);
 
@@ -86,6 +89,67 @@ export default function App() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    let submissionId = null;
+    try {
+      submissionId = localStorage.getItem(SINGLE_SUBMISSION_STORAGE_KEY);
+    } catch {
+      return undefined;
+    }
+    if (!submissionId) return undefined;
+
+    fetch(apiUrl(`/api/submissions/${encodeURIComponent(submissionId)}`))
+      .then(async (res) => {
+        const body = await res.text();
+        let payload = null;
+        try {
+          payload = body ? JSON.parse(body) : null;
+        } catch {
+          payload = null;
+        }
+        if (res.status === 404) {
+          localStorage.removeItem(SINGLE_SUBMISSION_STORAGE_KEY);
+          return null;
+        }
+        if (!res.ok) {
+          throw new Error(payload?.detail || `Unable to restore submission (HTTP ${res.status}).`);
+        }
+        if (!payload?.grade || !payload?.extraction) {
+          throw new Error("The saved submission response is incomplete.");
+        }
+        return payload;
+      })
+      .then((submission) => {
+        if (cancelled || !submission) return;
+        setResult(submission.extraction);
+        setGrade(submission.grade);
+        setSelectedFile({
+          name: submission.filename || submission.extraction.filename || "Submission",
+        });
+        setSingleTeacherMarks(
+          submission.grade.teacher_marks == null
+            ? ""
+            : String(submission.grade.teacher_marks),
+        );
+        setSingleReviewComment(submission.grade.teacher_review_comment || "");
+        setSingleSavedMarks(submission.grade.teacher_marks ?? null);
+        setTeacherTab("grade");
+        setGraderPage("evaluation");
+        setBackendStatus("online");
+      })
+      .catch((restoreError) => {
+        if (!cancelled) {
+          setToast({
+            type: "error",
+            message: `Could not restore the saved submission: ${restoreError.message}`,
+          });
+        }
+      });
+
+    return () => { cancelled = true; };
+  }, []);
+
   async function processFile(file) {
     if (!file) return;
     setError(""); setResult(null); setGrade(null); setSelectedFile(file);
@@ -100,6 +164,11 @@ export default function App() {
     if (file.size === 0) {
       setError("That PDF is empty. Please choose a different file.");
       return;
+    }
+    try {
+      localStorage.removeItem(SINGLE_SUBMISSION_STORAGE_KEY);
+    } catch {
+      // Saving the grade still works; only automatic restore is unavailable.
     }
     setIsLoading(true);
     const form = new FormData();
@@ -123,6 +192,17 @@ export default function App() {
       if (!payload) {
         throw new Error("The grading service returned an empty response. Check that the backend is running on port 8011.");
       }
+      if (!payload.grade?.submission_id) {
+        throw new Error("The grading service did not return a saved submission ID, so teacher marks cannot be persisted.");
+      }
+      try {
+        localStorage.setItem(SINGLE_SUBMISSION_STORAGE_KEY, payload.grade.submission_id);
+      } catch {
+        setToast({
+          type: "error",
+          message: "The grade was saved, but this browser cannot remember it for automatic restore after refresh.",
+        });
+      }
       setBackendStatus("online");
       setResult(payload.extraction);
       setGrade(payload.grade);
@@ -137,12 +217,17 @@ export default function App() {
   }
 
   function clearFile() {
+    try {
+      localStorage.removeItem(SINGLE_SUBMISSION_STORAGE_KEY);
+    } catch {
+      // The server record remains available through student lookup.
+    }
     setResult(null); setGrade(null); setError(""); setSelectedFile(null);
     setSingleTeacherMarks(""); setSingleReviewComment(""); setSingleSavedMarks(null);
     setGraderPage("upload");
   }
 
-  function saveSingleMarking(keepLlm) {
+  async function saveSingleMarking(keepLlm) {
     if (!grade) return;
     const marks = keepLlm ? grade.total_score : Number(singleTeacherMarks);
     if (!keepLlm && (singleTeacherMarks === "" || marks < 0 || marks > grade.max_score)) {
@@ -153,10 +238,46 @@ export default function App() {
       setToast({ type: "error", message: "Add a comment explaining why the marks were changed." });
       return;
     }
-    setSingleSavedMarks(marks);
-    setToast({ type: "success", message: marks === grade.total_score
-      ? "Teacher marking saved"
-      : `Marks changed ${grade.total_score} → ${marks}, with your comment` });
+    if (!grade.submission_id) {
+      setToast({ type: "error", message: "This submission has no saved ID, so teacher marks cannot be persisted." });
+      return;
+    }
+
+    setSavingSingleMarking(true);
+    try {
+      const res = await fetch(apiUrl(`/api/submissions/${encodeURIComponent(grade.submission_id)}/teacher-marking`), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          teacherMarks: marks,
+          reviewComment: singleReviewComment.trim(),
+        }),
+      });
+      const body = await res.text();
+      let payload = null;
+      try {
+        payload = body ? JSON.parse(body) : null;
+      } catch {
+        payload = null;
+      }
+      if (!res.ok) {
+        throw new Error(payload?.detail || `Unable to save teacher marks (HTTP ${res.status}).`);
+      }
+      if (!payload?.submission?.grade) {
+        throw new Error("The grading service returned an incomplete save response.");
+      }
+      setGrade(payload.submission.grade);
+      setSingleTeacherMarks(String(marks));
+      setSingleReviewComment(singleReviewComment.trim());
+      setSingleSavedMarks(marks);
+      setToast({ type: "success", message: marks === grade.total_score
+        ? "Teacher marking saved"
+        : `Marks changed ${grade.total_score} → ${marks}, with your comment` });
+    } catch (saveError) {
+      setToast({ type: "error", message: saveError.message || "Unable to save teacher marks." });
+    } finally {
+      setSavingSingleMarking(false);
+    }
   }
 
   const blocks = result?.code_blocks ?? [];
@@ -312,10 +433,10 @@ export default function App() {
                         </div>
                       )}
                       <div className="review-actions">
-                        <button type="button" className="btn btn-primary" onClick={() => saveSingleMarking(false)}>
+                        <button type="button" className="btn btn-primary" disabled={savingSingleMarking} onClick={() => saveSingleMarking(false)}>
                           <Check size={14} /> Save marks &amp; comment
                         </button>
-                        <button type="button" className="btn btn-outline" onClick={() => saveSingleMarking(true)}>
+                        <button type="button" className="btn btn-outline" disabled={savingSingleMarking} onClick={() => saveSingleMarking(true)}>
                           Keep LLM marks ({grade.total_score})
                         </button>
                       </div>
