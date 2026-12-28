@@ -299,6 +299,7 @@ button { cursor: pointer; }
 .review-form input, .review-form textarea { padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); font-weight: 400; font-size: 14px; }
 .review-form input { width: 140px; }
 .review-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.teacher-total { border: 2px solid var(--ink); background: var(--accent-soft); padding: 10px 12px; font-size: 14px; }
 
 /* ============ Toast ============ */
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-radius: 0; background: var(--ink); color: var(--bg); font-weight: 600; font-size: 14px; box-shadow: var(--shadow); z-index: 50; }

@@ -5,6 +5,26 @@ import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
 import { apiUrl } from "../api";
 
+// Per-question detail for a student: prefer the backend questions
+// array, fall back to grade.question_results (older backend deploy).
+function questionsOf(student) {
+  if (student?.questions?.length) return student.questions;
+  return (student?.grade?.question_results || []).map((r, i) => ({
+    id: r.question_label || `q${i + 1}`,
+    label: r.question_label || `Q${i + 1}`,
+    title: r.question_title || "",
+    prompt: r.prompt || "",
+    code: r.code || "",
+    language: r.language || student?.submission?.language,
+    marks: r.total_score,
+    maxMarks: r.max_score,
+    feedback: r.student_feedback || "",
+    testsPassed: r.test_summary?.passed ?? 0,
+    testsTotal: r.test_summary?.total ?? 0,
+    rubricBreakdown: r.criterion_evaluations || [],
+  }));
+}
+
 // Main Teacher interface: faculty uploads ONE zip with all submissions,
 // then an evaluation dashboard for every student, with the teacher review
 // message + marking panel in the right sidebar.
@@ -14,6 +34,7 @@ export default function TeacherDashboard({ onToast }) {
   const [zipName, setZipName] = useState("");
   const [evaluating, setEvaluating] = useState(false);
   const [teacherMarks, setTeacherMarks] = useState("");
+  const [questionMarks, setQuestionMarks] = useState({}); // qid -> teacher marks for that question
   const [reviewComment, setReviewComment] = useState("");
   const [view, setView] = useState("batch"); // "batch" dashboard | "student" individual work
   const [batchPage, setBatchPage] = useState("upload"); // page 1: upload ZIP, page 2: dashboard
@@ -25,25 +46,20 @@ export default function TeacherDashboard({ onToast }) {
   const [rubricText, setRubricText] = useState("");
 
   const selected = students.find((s) => s.regno === selectedRegno) || students[0];
-  // Multi-question detail: prefer the backend questions array, but fall
-  // back to grade.question_results so an older backend deploy still
-  // shows every question instead of only the first.
-  const selectedQuestions = selected?.questions?.length
-    ? selected.questions
-    : (selected?.grade?.question_results || []).map((r, i) => ({
-        id: r.question_label || `q${i + 1}`,
-        label: r.question_label || `Q${i + 1}`,
-        title: r.question_title || "",
-        prompt: "",
-        code: r.code || "",
-        language: r.language || selected?.submission?.language,
-        marks: r.total_score,
-        maxMarks: r.max_score,
-        feedback: r.student_feedback || "",
-        testsPassed: r.test_summary?.passed ?? 0,
-        testsTotal: r.test_summary?.total ?? 0,
-        rubricBreakdown: r.criterion_evaluations || [],
-      }));
+  const selectedQuestions = questionsOf(selected);
+  const isMulti = selectedQuestions.length > 1;
+  // Teacher total = sum of per-question teacher marks (LLM marks where
+  // the teacher left a question untouched).
+  const questionTeacherTotal = isMulti
+    ? selectedQuestions.reduce((sum, q) => {
+        const v = questionMarks[q.id];
+        return sum + (v === "" || v == null ? q.marks : Number(v) || 0);
+      }, 0)
+    : null;
+  const anyQuestionChanged = isMulti && selectedQuestions.some((q) => {
+    const v = questionMarks[q.id];
+    return v !== "" && v != null && Number(v) !== q.marks;
+  });
   const totalTokens = useMemo(
     () => students.reduce((sum, s) => sum + s.tokens.input + s.tokens.output, 0),
     [students],
@@ -56,6 +72,7 @@ export default function TeacherDashboard({ onToast }) {
   function selectStudent(student) {
     setSelectedRegno(student.regno);
     setTeacherMarks(student.teacherMarks ?? "");
+    setQuestionMarks(student.teacherQuestionMarks || {});
     setReviewComment(student.reviewComment || "");
   }
 
@@ -114,17 +131,42 @@ export default function TeacherDashboard({ onToast }) {
   }
 
   function saveTeacherMarking(acceptLlm) {
-    const marks = acceptLlm ? selected.llmMarks : Number(teacherMarks);
-    if (!acceptLlm && (teacherMarks === "" || marks < 0 || marks > selected.maxMarks)) {
-      onToast?.({ type: "error", message: `Enter teacher marks between 0 and ${selected.maxMarks}.` });
-      return;
+    // Multi-question: teacher marks each question; total is their sum.
+    // Single-question: one total input, as before.
+    let marks;
+    let savedQuestionMarks = selected.teacherQuestionMarks || {};
+    if (acceptLlm) {
+      marks = selected.llmMarks;
+      savedQuestionMarks = {};
+      setQuestionMarks({});
+    } else if (isMulti) {
+      for (const q of selectedQuestions) {
+        const v = questionMarks[q.id];
+        if (v !== "" && v != null && (Number(v) < 0 || Number(v) > q.maxMarks)) {
+          onToast?.({ type: "error", message: `Enter ${q.label.toUpperCase()} marks between 0 and ${q.maxMarks}.` });
+          return;
+        }
+      }
+      savedQuestionMarks = Object.fromEntries(
+        selectedQuestions.map((q) => {
+          const v = questionMarks[q.id];
+          return [q.id, v === "" || v == null ? q.marks : Number(v)];
+        }),
+      );
+      marks = Math.round(Object.values(savedQuestionMarks).reduce((a, b) => a + b, 0) * 10) / 10;
+    } else {
+      marks = Number(teacherMarks);
+      if (teacherMarks === "" || marks < 0 || marks > selected.maxMarks) {
+        onToast?.({ type: "error", message: `Enter teacher marks between 0 and ${selected.maxMarks}.` });
+        return;
+      }
     }
     if (marks !== selected.llmMarks && !reviewComment.trim()) {
       onToast?.({ type: "error", message: "Add a comment explaining why the marks were changed." });
       return;
     }
     setStudents((rows) => rows.map((s) => s.regno === selected.regno
-      ? { ...s, teacherMarks: marks, reviewComment, status: "Teacher marked" }
+      ? { ...s, teacherMarks: marks, teacherQuestionMarks: savedQuestionMarks, reviewComment, status: "Teacher marked" }
       : s));
     onToast?.({ type: "success", message: marks === selected.llmMarks
       ? `Teacher marking saved for ${selected.regno}`
@@ -273,7 +315,11 @@ export default function TeacherDashboard({ onToast }) {
                       <div key={q.id} className="question-block">
                         <div className="card-title">
                           <h3>{q.label.toUpperCase()}. {q.title}</h3>
-                          <span className="badge badge-good">{q.marks}/{q.maxMarks} marks</span>
+                          <span className="badge badge-good">
+                            {selected.teacherQuestionMarks?.[q.id] != null && selected.teacherQuestionMarks[q.id] !== q.marks
+                              ? <>Teacher {selected.teacherQuestionMarks[q.id]}/{q.maxMarks} · LLM {q.marks}</>
+                              : <>{q.marks}/{q.maxMarks} marks</>}
+                          </span>
                         </div>
                         {q.prompt && <p className="muted">{q.prompt}</p>}
                         {q.code && <CodeViewer code={q.code} language={q.language} />}
@@ -356,18 +402,43 @@ export default function TeacherDashboard({ onToast }) {
 
 
           <h3 className="section-title">Change marks</h3>
-          <p className="muted small">Change the marks here and comment on why. The dashboard and student view update on save.</p>
-          <label className="field">
-            Teacher marks (0–{selected.maxMarks})
-            <input type="number" min="0" max={selected.maxMarks} step="0.5" value={teacherMarks}
-              onChange={(e) => setTeacherMarks(e.target.value)} placeholder={`LLM gave ${selected.llmMarks}`} />
-          </label>
+          <p className="muted small">{isMulti
+            ? "Mark each question separately — the total updates as you type. Comment on why anything changed."
+            : "Change the marks here and comment on why. The dashboard and student view update on save."}</p>
+          {isMulti ? (
+            <>
+              {selectedQuestions.map((q) => (
+                <label key={q.id} className="field">
+                  {q.label.toUpperCase()}. {q.title} (0–{q.maxMarks}) · LLM {q.marks}
+                  <input type="number" min="0" max={q.maxMarks} step="0.5"
+                    value={questionMarks[q.id] ?? ""}
+                    onChange={(e) => setQuestionMarks((m) => ({ ...m, [q.id]: e.target.value }))}
+                    placeholder={`LLM gave ${q.marks}`} />
+                </label>
+              ))}
+              <p className="teacher-total">
+                Teacher total <strong>{Math.round(questionTeacherTotal * 10) / 10}/{selected.maxMarks}</strong>
+                <span className="muted"> · LLM total {selected.llmMarks}/{selected.maxMarks}</span>
+              </p>
+            </>
+          ) : (
+            <label className="field">
+              Teacher marks (0–{selected.maxMarks})
+              <input type="number" min="0" max={selected.maxMarks} step="0.5" value={teacherMarks}
+                onChange={(e) => setTeacherMarks(e.target.value)} placeholder={`LLM gave ${selected.llmMarks}`} />
+            </label>
+          )}
           <label className="field">
             Review comment — why were the marks changed?
             <textarea rows="4" value={reviewComment} onChange={(e) => setReviewComment(e.target.value)}
               placeholder="e.g. Empty-list case explained in viva, +1 mark…" />
           </label>
-          {teacherMarks !== "" && Number(teacherMarks) !== selected.llmMarks && (
+          {isMulti && anyQuestionChanged && (
+            <div className="alert alert-warn">
+              Total will change {selected.llmMarks} → {Math.round(questionTeacherTotal * 10) / 10}. A comment explaining why is required.
+            </div>
+          )}
+          {!isMulti && teacherMarks !== "" && Number(teacherMarks) !== selected.llmMarks && (
             <div className="alert alert-warn">
               Marks will change {selected.llmMarks} → {teacherMarks}. A comment explaining why is required.
             </div>
