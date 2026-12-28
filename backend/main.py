@@ -772,6 +772,31 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     analysis = grade.get("static_analysis") or {}
     code_blocks = extraction.get("code_blocks") or []
     code = code_blocks[0].get("code", "") if code_blocks else ""
+    # Per-question detail for multi-question submissions: the View work
+    # page must show every question (prompt, code, marks, tests), not
+    # just the first code block. Merge extraction questions with their
+    # graded results by position.
+    extracted_questions = extraction.get("questions") or []
+    graded_questions = grade.get("question_results") or []
+    questions = []
+    for index, question in enumerate(extracted_questions):
+        result = graded_questions[index] if index < len(graded_questions) else {}
+        q_tests = result.get("test_summary") or {}
+        questions.append({
+            "id": question.get("id") or f"q{index + 1}",
+            "label": result.get("question_label") or f"Q{index + 1}",
+            "title": question.get("title") or result.get("question_title") or "",
+            "prompt": question.get("question", ""),
+            "code": question.get("code", ""),
+            "language": question.get("language") or grade.get("language"),
+            "marks": result.get("total_score"),
+            "maxMarks": result.get("max_score"),
+            "feedback": result.get("student_feedback", ""),
+            "testsPassed": q_tests.get("passed", 0),
+            "testsTotal": q_tests.get("total", 0),
+            "testResults": q_tests.get("results", []),
+            "rubricBreakdown": result.get("criterion_evaluations", []),
+        })
     input_tokens = max(1, len(extraction.get("extracted_text", "")) // 4)
     output_tokens = max(1, len(grade.get("student_feedback", "")) // 4)
     status = "Needs review" if grade.get("needs_faculty_review") else "LLM graded"
@@ -800,6 +825,7 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
             "language": grade.get("language") or "Unknown",
             "code": code,
         },
+        "questions": questions,
         "grade": grade,
     }
 

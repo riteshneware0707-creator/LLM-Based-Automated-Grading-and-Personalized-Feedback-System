@@ -20,19 +20,24 @@
   --syntax-number: #b5cea8; --syntax-function: #dcdcaa; --syntax-property: #9cdcfe;
   color-scheme: light;
 }
-/* Exam Hall Dark — Option C: LeetCode Dark (chosen by the user).
-   Blue-black surfaces, green "accepted" accent, square Exam Hall corners. */
+/* Exam Hall Dark — Chalkboard (chosen by the user, 2026-12-28).
+   Light mode inverted, not a cold dev-tool theme: deep warm green-black
+   board, chalk-cream ink, same yellow accent as Exam Hall Light. */
 :root[data-theme="dark"] {
-  --bg: #101216; --surface: #1A1D24; --surface-2: #21252E; --surface-3: #2A2F3A;
-  --border: #3A3F4B; --border-strong: #565E6E;
-  --ink: #E8EAED; --ink-2: #C9CED6; --muted: #9AA3B2;
-  --accent: #2CBB5D; --accent-soft: #12351F;
-  --primary: #2CBB5D; --on-primary: #08130C;
-  --good: #2CBB5D; --good-soft: #12351F;
-  --warn: #FFC01E; --warn-soft: #3A2F0E;
-  --bad: #FF6B6B;  --bad-soft: #3D1D1D;
-  --on-accent: #08130C; --shadow: 4px 4px 0 #2CBB5D;
-  --code-bg: #0B0D10; --code-bar: #161A21; --code-ink: #E8EAED;
+  --bg: #101511; --surface: #18201A; --surface-2: #1F2A21; --surface-3: #2A382C;
+  --border: #3E4F42; --border-strong: #EDF2E4;
+  --ink: #EDF2E4; --ink-2: #D8E2D0; --muted: #9DB0A0;
+  --accent: #E5B93F; --accent-soft: #3A3117;
+  --primary: #E5B93F; --on-primary: #141310;
+  --good: #57C785; --good-soft: #17301F;
+  --warn: #E5B93F; --warn-soft: #3A3117;
+  --bad: #FF8585;  --bad-soft: #3D1D1D;
+  --on-accent: #141310; --shadow: 4px 4px 0 #000000;
+  /* Code editor complements the board: deeper green-black than the page,
+     chalk syntax colours, yellow-chalk keywords. */
+  --code-bg: #0B100C; --code-bar: #141D16; --code-ink: #EDF2E4;
+  --syntax-keyword: #E5B93F; --syntax-type: #7FD1AE; --syntax-string: #F0C987;
+  --syntax-number: #B5CEA8; --syntax-function: #A8D8EA; --syntax-property: #C9E4C5;
   color-scheme: dark;
 }
 
@@ -230,6 +235,9 @@ button { cursor: pointer; }
 .chip { border: 2px solid var(--ink); border-radius: 0; background: var(--accent); color: var(--on-accent); }
 .code-source { background: var(--code-bg); color: var(--code-ink); }
 .code-line-content { color: var(--code-ink); }
+.code-line:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.code-line-number { color: color-mix(in srgb, var(--code-ink) 45%, transparent); border-right-color: color-mix(in srgb, var(--code-ink) 18%, transparent); }
+.syntax-comment { color: color-mix(in srgb, var(--code-ink) 50%, transparent); }
 .code-viewer-bar { background: var(--code-bar); border-bottom: 2px solid var(--ink); }
 .code-language-select select { color: var(--code-ink); }
 .code-collapse { border-color: var(--code-ink); color: var(--code-ink); border-radius: 0; }
@@ -246,6 +254,9 @@ button { cursor: pointer; }
 .criterion p { font-size: 14px; }
 .criterion-errors { margin: 0; padding-left: 20px; color: var(--bad); font-size: 14px; }
 .feedback p { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; padding: 14px 16px; color: var(--ink-2); }
+.question-block { border-top: 2px solid var(--border); padding-top: 18px; margin-top: 22px; display: grid; gap: 12px; }
+.question-block:first-of-type { border-top: 0; margin-top: 6px; padding-top: 0; }
+.question-block h3 { font-size: 16px; font-weight: 700; }
 .practice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .practice-item { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; }
 .practice-item strong { color: var(--accent); display: block; margin-bottom: 4px; }

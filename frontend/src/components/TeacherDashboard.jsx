@@ -214,7 +214,7 @@ export default function TeacherDashboard({ onToast }) {
 
       <div className="stats">
         <div className="stat"><strong>{students.length}</strong><span>Students evaluated</span></div>
-        <div className="stat"><strong>{average}/10</strong><span>Average marks</span></div>
+        <div className="stat"><strong>{average}/{students[0]?.maxMarks ?? 10}</strong><span>Average marks</span></div>
         <div className="stat"><strong>{awaiting}</strong><span>Awaiting teacher review</span></div>
         <div className="stat"><strong>{totalTokens.toLocaleString()}</strong><span>Total tokens used</span></div>
       </div>
@@ -247,12 +247,33 @@ export default function TeacherDashboard({ onToast }) {
                   {selected.teacherMarks != null && <> · Teacher {selected.teacherMarks}/{selected.maxMarks}</>}
                   {" "}· {(selected.tokens.input + selected.tokens.output).toLocaleString()} tokens
                 </p>
-                <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.submission?.language}</h3>
-                <CodeViewer code={selected.submission?.code} language={selected.submission?.language} />
-                <h3 className="section-title">Rubric breakdown</h3>
-                <RubricBreakdown student={selected} />
-                <h3 className="section-title">LLM feedback</h3>
-                <div className="feedback"><p>{selected.feedback}</p></div>
+                {(selected.questions?.length > 1) ? (
+                  <>
+                    <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.questions.length} questions</h3>
+                    {selected.questions.map((q) => (
+                      <div key={q.id} className="question-block">
+                        <div className="card-title">
+                          <h3>{q.label.toUpperCase()}. {q.title}</h3>
+                          <span className="badge badge-good">{q.marks}/{q.maxMarks} marks</span>
+                        </div>
+                        {q.prompt && <p className="muted">{q.prompt}</p>}
+                        <CodeViewer code={q.code} language={q.language} />
+                        <p className="muted small">Tests: {q.testsPassed}/{q.testsTotal} passed</p>
+                        <RubricBreakdown criteria={q.rubricBreakdown} />
+                        {q.feedback && <div className="feedback"><p>{q.feedback}</p></div>}
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <>
+                    <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.submission?.language}</h3>
+                    <CodeViewer code={selected.submission?.code} language={selected.submission?.language} />
+                    <h3 className="section-title">Rubric breakdown</h3>
+                    <RubricBreakdown student={selected} />
+                    <h3 className="section-title">LLM feedback</h3>
+                    <div className="feedback"><p>{selected.feedback}</p></div>
+                  </>
+                )}
                 {selected.reviewComment && (
                   <>
                     <h3 className="section-title">Teacher review comment</h3>
@@ -261,7 +282,7 @@ export default function TeacherDashboard({ onToast }) {
                 )}
               </section>
 
-              <TestCaseList student={selected} />
+              {!(selected.questions?.length > 1) && <TestCaseList student={selected} />}
             </>
           ) : (
           <>

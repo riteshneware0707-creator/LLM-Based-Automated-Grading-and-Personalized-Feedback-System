@@ -99,9 +99,9 @@ export function TokenUsage({ tokens, label = "Tokens used for grading" }) {
 
 // Rubric breakdown: one row per rubric criterion, marks earned against its max.
 // Replaces showing correctness and mark distribution as two separate blocks.
-export function RubricBreakdown({ student }) {
-  if (!student) return null;
-  const criteria = student.rubricBreakdown || student.grade?.criterion_evaluations || [];
+export function RubricBreakdown({ student, criteria: criteriaProp }) {
+  if (!student && !criteriaProp) return null;
+  const criteria = criteriaProp || student.rubricBreakdown || student.grade?.criterion_evaluations || [];
   if (criteria.length) {
     return (
       <ul className="criteria eval-list">
