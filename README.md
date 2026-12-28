@@ -1,6 +1,6 @@
 # LLM-Based Automated Grading and Personalized Feedback System
 
-An end-to-end grading workspace for programming-submission PDFs. A student or teacher uploads a selectable-text PDF and receives extracted code, rubric-based marks, test evidence, static-analysis findings, confidence information, and targeted practice suggestions.
+An end-to-end grading workspace for programming-submission PDFs. Teachers upload individual submissions or a batch ZIP, while students retrieve their results by registration number. The system returns extracted code, rubric-based marks, test evidence, static-analysis findings, confidence information, and targeted practice suggestions.
 
 ## What is implemented
 
@@ -15,8 +15,11 @@ An end-to-end grading workspace for programming-submission PDFs. A student or te
 - Persistent ChromaDB retrieval for the question bank.
 - SQLite storage for submissions, grades, review decisions, and analytics.
 - Low-confidence review queue with teacher accept/override actions.
+- Multi-question batch grading with question-by-question code, tests, marks, rubric breakdowns, and feedback.
+- Persistent teacher marking for each question and end-to-end student result lookup by registration number.
+- ChromaDB retrieval with automatic lexical fallback when the embedding stack is unavailable.
 - Student and teacher views in the frontend.
-- Exam Hall Light and Exam Hall Dark visual themes (the only two themes).
+- Exam Hall Light and Ink & Cream Dark visual themes (the only two themes).
 - VS Code-style code viewer with syntax colors, language selection, line numbers, and collapse/expand controls.
 - Animated upload, processing, and results transitions.
 
@@ -187,6 +190,8 @@ The system can fall back to lexical question matching if semantic retrieval cann
 | GET | `/api/review-queue` | List low-confidence submissions |
 | POST | `/api/review-queue/{id}/override` | Accept or override a review item |
 | GET | `/api/analytics` | View grading analytics |
+| GET | `/api/students/{regno}` | Student result lookup by registration number |
+| POST | `/api/students/{regno}/teacher-marking` | Persist teacher marks and review comments |
 
 The frontend proxies `/api` requests to `http://localhost:8011` during development.
 
@@ -241,12 +246,13 @@ variables are:
 | Variable | Value |
 | --- | --- |
 | `GRADING_LLM_PROVIDER` | `evidence` |
-| `GRADING_REQUIRE_DOCKER` | `true` |
+| `GRADING_REQUIRE_DOCKER` | `false` |
+| `GRADING_ALLOW_SUBPROCESS_FALLBACK` | `true` |
 
 After deployment, verify the backend at:
 
 ```text
-https://<render-service>.onrender.com/api/health
+https://llm-based-automated-grading-and.onrender.com/api/health
 ```
 
 ### Deploy the frontend to Vercel
@@ -259,7 +265,16 @@ Import the repository into Vercel with these settings:
 | Build command | `npm run build` |
 | Output directory | `dist` |
 
-Set this production environment variable in Vercel:
+The production frontend is available at:
+
+[https://frontend-zeta-blond-j281u8bbel.vercel.app](https://frontend-zeta-blond-j281u8bbel.vercel.app)
+
+The backend is available at:
+
+[https://llm-based-automated-grading-and.onrender.com](https://llm-based-automated-grading-and.onrender.com)
+
+The Vercel project uses a same-origin `/api/*` rewrite to the Render backend.
+For a separate Vercel project, set this production environment variable instead:
 
 ```text
 VITE_API_URL=https://<render-service>.onrender.com
@@ -274,11 +289,12 @@ GRADING_CORS_ORIGINS=https://<vercel-project>.vercel.app,http://localhost:5173
 ```
 
 Redeploy the frontend after changing `VITE_API_URL`. Confirm the deployed
-frontend is online and that the backend health endpoint returns `{"status":"ok"}`.
+frontend is online and that the backend health endpoint returns a JSON response
+containing `"status":"ok"` and `"version":"multi-question-questions-array"`.
 
 ## Security and deployment notes
 
-The local subprocess fallback is for development and is not a security boundary against malicious student code. For production, use Docker and set:
+The local/subprocess fallback is not a security boundary against malicious student code. The current Render deployment uses it because the Render web service does not provide a Docker daemon. For a hardened production environment, use a dedicated runner with Docker available and set:
 
 ```text
 GRADING_REQUIRE_DOCKER=true
@@ -286,6 +302,3 @@ GRADING_REQUIRE_DOCKER=true
 
 The Docker runner disables networking, limits resources, uses a read-only filesystem, drops capabilities, and runs as an unprivileged user. Scanned PDFs require OCR, which is not included. SQLite is used for zero-setup local development; production deployments should use durable storage and a reachable Docker engine.
 
-## Production deployment
-
-The backend can serve the built frontend when `frontend/dist` exists. The repository includes a `Dockerfile` and `render.yaml` for deployment workflows.
