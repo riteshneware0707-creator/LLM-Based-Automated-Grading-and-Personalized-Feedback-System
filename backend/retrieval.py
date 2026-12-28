@@ -47,6 +47,12 @@ def retrieve(query: str, entries: list[dict[str, Any]], top_k: int = 1) -> list[
         ids = result.get("ids", [[]])[0]
         by_id = {str(e.get("id", i)): e for i, e in enumerate(entries)}
         return [by_id[item] for item in ids if item in by_id]
-    except (ImportError, RuntimeError, ValueError, KeyError, OSError):
+    except Exception:
+        # ChromaDB's bundled embedding stack can fail at runtime with
+        # errors outside the usual import/IO set (e.g. AttributeError:
+        # 'tokenizers.Tokenizer' object has no attribute
+        # 'enable_truncation' in upsert, from a tokenizers/onnx version
+        # mismatch on the deploy host). Retrieval is an optimisation,
+        # never a reason to fail grading: fall back to lexical ranking.
         ranked = sorted(entries, key=lambda e: _lexical_score(query, e), reverse=True)
         return ranked[:top_k]
