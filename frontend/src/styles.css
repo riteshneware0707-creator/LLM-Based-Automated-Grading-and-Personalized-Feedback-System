@@ -20,24 +20,24 @@
   --syntax-number: #b5cea8; --syntax-function: #dcdcaa; --syntax-property: #9cdcfe;
   color-scheme: light;
 }
-/* Exam Hall Dark — Chalkboard (chosen by the user, 2026-12-28).
-   Light mode inverted, not a cold dev-tool theme: deep warm green-black
-   board, chalk-cream ink, same yellow accent as Exam Hall Light. */
+/* Exam Hall Dark — Ink & Cream (chosen by the user, 2026-12-28).
+   Light mode inverted: light's ink as the page, cream text, same
+   yellow accent. Not a cold dev-tool theme. */
 :root[data-theme="dark"] {
-  --bg: #101511; --surface: #18201A; --surface-2: #1F2A21; --surface-3: #2A382C;
-  --border: #3E4F42; --border-strong: #EDF2E4;
-  --ink: #EDF2E4; --ink-2: #D8E2D0; --muted: #9DB0A0;
+  --bg: #141310; --surface: #1E1C17; --surface-2: #26231C; --surface-3: #322E25;
+  --border: #4A463C; --border-strong: #F5F2EA;
+  --ink: #F5F2EA; --ink-2: #E7E2D6; --muted: #A39C8D;
   --accent: #E5B93F; --accent-soft: #3A3117;
   --primary: #E5B93F; --on-primary: #141310;
-  --good: #57C785; --good-soft: #17301F;
+  --good: #4CC38A; --good-soft: #17301F;
   --warn: #E5B93F; --warn-soft: #3A3117;
   --bad: #FF8585;  --bad-soft: #3D1D1D;
   --on-accent: #141310; --shadow: 4px 4px 0 #000000;
-  /* Code editor complements the board: deeper green-black than the page,
-     chalk syntax colours, yellow-chalk keywords. */
-  --code-bg: #0B100C; --code-bar: #141D16; --code-ink: #EDF2E4;
+  /* Code editor complements the ink page: deeper black than the page,
+     warm cream syntax, yellow keywords matching the accent. */
+  --code-bg: #0E0D0A; --code-bar: #1A1813; --code-ink: #FFF6E5;
   --syntax-keyword: #E5B93F; --syntax-type: #7FD1AE; --syntax-string: #F0C987;
-  --syntax-number: #B5CEA8; --syntax-function: #A8D8EA; --syntax-property: #C9E4C5;
+  --syntax-number: #B5CEA8; --syntax-function: #A8D8EA; --syntax-property: #E7E2D6;
   color-scheme: dark;
 }
 

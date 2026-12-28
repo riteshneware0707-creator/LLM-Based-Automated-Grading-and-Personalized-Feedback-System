@@ -704,7 +704,8 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
 
 @app.get("/api/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    # version marker: proves which backend build is actually deployed
+    return {"status": "ok", "version": "multi-question-questions-array"}
 
 
 class AnalyzeRequest(BaseModel):

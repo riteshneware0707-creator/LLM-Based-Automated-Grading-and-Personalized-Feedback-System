@@ -25,6 +25,25 @@ export default function TeacherDashboard({ onToast }) {
   const [rubricText, setRubricText] = useState("");
 
   const selected = students.find((s) => s.regno === selectedRegno) || students[0];
+  // Multi-question detail: prefer the backend questions array, but fall
+  // back to grade.question_results so an older backend deploy still
+  // shows every question instead of only the first.
+  const selectedQuestions = selected?.questions?.length
+    ? selected.questions
+    : (selected?.grade?.question_results || []).map((r, i) => ({
+        id: r.question_label || `q${i + 1}`,
+        label: r.question_label || `Q${i + 1}`,
+        title: r.question_title || "",
+        prompt: "",
+        code: r.code || "",
+        language: r.language || selected?.submission?.language,
+        marks: r.total_score,
+        maxMarks: r.max_score,
+        feedback: r.student_feedback || "",
+        testsPassed: r.test_summary?.passed ?? 0,
+        testsTotal: r.test_summary?.total ?? 0,
+        rubricBreakdown: r.criterion_evaluations || [],
+      }));
   const totalTokens = useMemo(
     () => students.reduce((sum, s) => sum + s.tokens.input + s.tokens.output, 0),
     [students],
@@ -247,17 +266,17 @@ export default function TeacherDashboard({ onToast }) {
                   {selected.teacherMarks != null && <> · Teacher {selected.teacherMarks}/{selected.maxMarks}</>}
                   {" "}· {(selected.tokens.input + selected.tokens.output).toLocaleString()} tokens
                 </p>
-                {(selected.questions?.length > 1) ? (
+                {(selectedQuestions.length > 1) ? (
                   <>
-                    <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selected.questions.length} questions</h3>
-                    {selected.questions.map((q) => (
+                    <h3 className="section-title"><FileCode2 size={15} /> Submitted work · {selected.submission?.fileName} · {selectedQuestions.length} questions</h3>
+                    {selectedQuestions.map((q) => (
                       <div key={q.id} className="question-block">
                         <div className="card-title">
                           <h3>{q.label.toUpperCase()}. {q.title}</h3>
                           <span className="badge badge-good">{q.marks}/{q.maxMarks} marks</span>
                         </div>
                         {q.prompt && <p className="muted">{q.prompt}</p>}
-                        <CodeViewer code={q.code} language={q.language} />
+                        {q.code && <CodeViewer code={q.code} language={q.language} />}
                         <p className="muted small">Tests: {q.testsPassed}/{q.testsTotal} passed</p>
                         <RubricBreakdown criteria={q.rubricBreakdown} />
                         {q.feedback && <div className="feedback"><p>{q.feedback}</p></div>}
@@ -282,7 +301,7 @@ export default function TeacherDashboard({ onToast }) {
                 )}
               </section>
 
-              {!(selected.questions?.length > 1) && <TestCaseList student={selected} />}
+              {!(selectedQuestions.length > 1) && <TestCaseList student={selected} />}
             </>
           ) : (
           <>

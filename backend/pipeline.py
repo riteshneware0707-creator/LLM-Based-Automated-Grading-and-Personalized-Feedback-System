@@ -135,6 +135,8 @@ def _grade_multiple_questions(
         result = _grade_one(question_extraction, question.get("test_cases", []))
         result["question_label"] = question["id"]
         result["question_title"] = question["title"]
+        result["code"] = question["code"]
+        result["prompt"] = question["question"]
         question_results.append(result)
 
     total_score = round(sum(result["total_score"] for result in question_results), 1)
