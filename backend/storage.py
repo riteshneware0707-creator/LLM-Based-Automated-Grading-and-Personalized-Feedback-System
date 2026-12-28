@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS submissions (
     needs_faculty_review INTEGER,
     status TEXT DEFAULT 'graded'
 );
+CREATE TABLE IF NOT EXISTS batch_results (
+    regno TEXT PRIMARY KEY,
+    payload_json TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS faculty_overrides (
     id TEXT PRIMARY KEY,
     submission_id TEXT REFERENCES submissions(id),
@@ -82,6 +87,49 @@ def save_submission(
             ),
         )
     return submission_id
+
+
+def save_batch_student(student: dict[str, Any]) -> None:
+    """Persist one graded batch student so they can look up their own
+    result by registration number from any computer."""
+    regno = str(student.get("regno") or "").upper()
+    if not regno:
+        return
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO batch_results (regno, payload_json, updated_at) "
+            "VALUES (?,?,?) ON CONFLICT(regno) DO UPDATE SET "
+            "payload_json = excluded.payload_json, updated_at = excluded.updated_at",
+            (regno, json.dumps(student), _now()),
+        )
+
+
+def get_batch_student(regno: str) -> dict[str, Any] | None:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT payload_json, updated_at FROM batch_results WHERE regno = ?",
+            (regno.upper(),),
+        ).fetchone()
+    if not row:
+        return None
+    student = json.loads(row["payload_json"] or "{}")
+    student["updatedAt"] = row["updated_at"]
+    return student
+
+
+def save_teacher_marking(
+    regno: str, *, teacher_marks: float, teacher_question_marks: dict,
+    review_comment: str,
+) -> dict[str, Any] | None:
+    student = get_batch_student(regno)
+    if student is None:
+        return None
+    student["teacherMarks"] = teacher_marks
+    student["teacherQuestionMarks"] = teacher_question_marks or {}
+    student["reviewComment"] = review_comment
+    student["status"] = "Teacher marked"
+    save_batch_student(student)
+    return get_batch_student(regno)
 
 
 def get_submission(submission_id: str) -> dict[str, Any] | None:

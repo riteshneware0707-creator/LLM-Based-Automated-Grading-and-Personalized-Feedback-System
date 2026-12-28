@@ -911,7 +911,11 @@ async def create_batch_submission(
             if teacher_rubric:
                 extraction.setdefault("sections", {})["rubric"] = teacher_rubric
             grade_result = grade_extraction(extraction, short_name, teacher_rubric=teacher_rubric)
-            students.append(_batch_student(short_name, extraction, grade_result))
+            student = _batch_student(short_name, extraction, grade_result)
+            students.append(student)
+            # Persist so the student can fetch their result by regno
+            # from their own computer (end-to-end flow).
+            storage.save_batch_student(student)
         except HTTPException as error:
             errors.append({"filename": short_name, "error": error.detail})
         except Exception as error:
@@ -921,6 +925,39 @@ async def create_batch_submission(
     if not students:
         raise HTTPException(status_code=422, detail={"message": "No PDFs could be graded.", "errors": errors})
     return {"students": students, "errors": errors, "count": len(students)}
+
+
+@app.get("/api/students/{regno}")
+async def get_student_result(regno: str) -> dict[str, Any]:
+    """Student self-lookup: latest graded result for a registration number."""
+    student = storage.get_batch_student(regno.strip().upper())
+    if not student:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No evaluated submission found for {regno.strip().upper()} yet. "
+                   "Ask your faculty if the batch has been graded.",
+        )
+    return {"student": student}
+
+
+class TeacherMarkingRequest(BaseModel):
+    teacherMarks: float
+    teacherQuestionMarks: dict[str, float] = {}
+    reviewComment: str = ""
+
+
+@app.post("/api/students/{regno}/teacher-marking")
+async def save_teacher_marking(regno: str, request: TeacherMarkingRequest) -> dict[str, Any]:
+    """Persist teacher marking so the student sees it on lookup."""
+    student = storage.save_teacher_marking(
+        regno.strip().upper(),
+        teacher_marks=request.teacherMarks,
+        teacher_question_marks=request.teacherQuestionMarks,
+        review_comment=request.reviewComment,
+    )
+    if student is None:
+        raise HTTPException(status_code=404, detail="Student result not found. Grade the batch first.")
+    return {"student": student}
 
 
 @app.get("/api/submissions/{submission_id}")

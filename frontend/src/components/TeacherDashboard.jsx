@@ -168,6 +168,16 @@ export default function TeacherDashboard({ onToast }) {
     setStudents((rows) => rows.map((s) => s.regno === selected.regno
       ? { ...s, teacherMarks: marks, teacherQuestionMarks: savedQuestionMarks, reviewComment, status: "Teacher marked" }
       : s));
+    // Persist so the student sees teacher marking on their own lookup.
+    fetch(apiUrl(`/api/students/${selected.regno}/teacher-marking`), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ teacherMarks: marks, teacherQuestionMarks: savedQuestionMarks, reviewComment }),
+    }).then((res) => {
+      if (!res.ok) onToast?.({ type: "error", message: "Marks saved here, but could not reach the backend — student lookup may not show them yet." });
+    }).catch(() => {
+      onToast?.({ type: "error", message: "Marks saved here, but could not reach the backend — student lookup may not show them yet." });
+    });
     onToast?.({ type: "success", message: marks === selected.llmMarks
       ? `Teacher marking saved for ${selected.regno}`
       : `Marks changed ${selected.llmMarks} → ${marks} for ${selected.regno}, with your comment` });
