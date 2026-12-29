@@ -2,6 +2,8 @@ import io
 import json
 import urllib.request
 
+import pytest
+
 from evaluation import LLMEvaluator, get_evaluator
 
 
@@ -37,11 +39,86 @@ def test_ollama_uses_qwen_coder_and_json_mode(monkeypatch):
     assert captured["timeout"] == 300
 
 
+def test_gemini_uses_flash_json_mode_and_keeps_api_key_out_of_url(monkeypatch):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        captured["headers"] = request.headers
+        captured["payload"] = json.loads(request.data)
+        captured["timeout"] = timeout
+        return io.BytesIO(
+            json.dumps(
+                {
+                    "candidates": [
+                        {"content": {"parts": [{"text": '{"criterion_evaluations":[]}'}]}}
+                    ]
+                }
+            ).encode()
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    result = LLMEvaluator("gemini", "secret-test-key")._call("grade code")
+
+    assert result == '{"criterion_evaluations":[]}'
+    assert "gemini-3.6-flash:generateContent" in captured["url"]
+    assert "secret-test-key" not in captured["url"]
+    assert captured["headers"]["X-goog-api-key"] == "secret-test-key"
+    assert captured["payload"]["contents"][0]["parts"][0]["text"] == "grade code"
+    assert captured["payload"]["generationConfig"] == {
+        "temperature": 0,
+        "responseMimeType": "application/json",
+    }
+    assert captured["timeout"] == 60
+
+
+def test_gemini_model_can_be_configured(monkeypatch):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-test-flash")
+    captured = {}
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        return io.BytesIO(
+            json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
+            ).encode()
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    LLMEvaluator("gemini", "test-key")._call("grade code")
+
+    assert "/gemini-test-flash:generateContent" in captured["url"]
+
+
 def test_local_ollama_is_default_without_api_keys(monkeypatch):
     monkeypatch.delenv("GRADING_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
     evaluator = get_evaluator()
 
     assert evaluator.provider == "ollama"
+
+
+def test_gemini_is_selected_when_api_key_is_present(monkeypatch):
+    monkeypatch.delenv("GRADING_LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    evaluator = get_evaluator()
+
+    assert evaluator.provider == "gemini"
+    assert evaluator.api_key == "test-key"
+
+
+def test_forced_gemini_requires_api_key(monkeypatch):
+    monkeypatch.setenv("GRADING_LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        get_evaluator()

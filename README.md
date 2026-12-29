@@ -11,7 +11,7 @@ An end-to-end grading workspace for programming-submission PDFs. Teachers upload
 - Test execution for Python, C, C++, and Java.
 - Docker execution when available, with a local subprocess fallback for development.
 - Evidence-based grading when an LLM is unavailable.
-- Optional Ollama, OpenAI, or Anthropic grading providers.
+- Optional Gemini, Ollama, OpenAI, or Anthropic grading providers.
 - Persistent ChromaDB retrieval for the question bank.
 - SQLite storage for submissions, grades, review decisions, and analytics.
 - Low-confidence review queue with teacher accept/override actions.
@@ -94,6 +94,10 @@ $env:GRADING_CHROMA_PATH = "$PWD\chroma_data"
 python -m uvicorn main:app --host 127.0.0.1 --port 8011
 ```
 
+To use Gemini with this manual launch, set `GEMINI_API_KEY` and change the
+provider line to `gemini` before starting. The key must stay in the backend
+environment; do not put it in frontend variables or source files.
+
 If Java is installed globally, set `JAVA_HOME` to that JDK instead. Java Runtime alone is not enough; `javac` must be available.
 
 Check the backend at:
@@ -139,14 +143,24 @@ npm run dev -- --host 127.0.0.1
 
 ## LLM grading providers
 
-The default local setup uses the deterministic evidence evaluator:
+The Windows `start-backend.ps1` launcher uses the deterministic evidence
+evaluator when no hosted key is configured. To use Gemini, set the API key
+before launching it; the launcher will select Gemini automatically.
 
-```text
-GRADING_LLM_PROVIDER=evidence
+In PowerShell, this prompts for the key without echoing it or putting it in
+the command history, then makes it available only to the current shell:
+
+```powershell
+$secureKey = Read-Host "Gemini API key" -AsSecureString
+$env:GEMINI_API_KEY = (New-Object System.Net.NetworkCredential("", $secureKey)).Password
+$env:GEMINI_MODEL = "gemini-3.6-flash"
+# Run from the repository root.
+.\start-backend.ps1
 ```
 
 Optional providers are available through environment variables:
 
+- `GRADING_LLM_PROVIDER=gemini` with `GEMINI_API_KEY` (defaults to `gemini-3.6-flash`; override with `GEMINI_MODEL`)
 - `GRADING_LLM_PROVIDER=ollama`
 - `GRADING_LLM_PROVIDER=openai`
 - `GRADING_LLM_PROVIDER=anthropic`
@@ -158,6 +172,20 @@ ollama pull qwen2.5-coder:7b
 ```
 
 Hosted providers additionally require their corresponding API key. Student identifiers are not included in LLM prompts.
+
+Gemini Developer API free-tier access and quotas depend on the account and can
+change; verify current limits in Google AI Studio. Google may use free-tier
+requests to improve its products, so get institutional approval and review
+student-data requirements before sending submissions. For production hosting,
+store `GEMINI_API_KEY` in the host's secret environment and set
+`GRADING_LLM_PROVIDER=gemini`; do not commit it to `render.yaml` or the repo.
+
+Fine-tuning is a separate follow-up: the Gemini Developer API/AI Studio does
+not currently offer model fine-tuning. Google Cloud Vertex AI offers tuning
+for supported models as a separate cloud service with its own availability
+and pricing. Before tuning, curate consented, teacher-corrected examples and
+keep a held-out set to measure grading quality. Treat this as a separate,
+explicit data and deployment decision.
 
 ## ChromaDB retrieval
 

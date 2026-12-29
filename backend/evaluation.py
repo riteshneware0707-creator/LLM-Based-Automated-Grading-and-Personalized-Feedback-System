@@ -2,8 +2,7 @@
 
 Two evaluators behind one contract (criterion-wise marks + errors):
 
-- LLMEvaluator: calls OpenAI or Anthropic when an API key is present in
-  the environment (OPENAI_API_KEY / ANTHROPIC_API_KEY), with a structured
+- LLMEvaluator: calls Gemini, Ollama, OpenAI, or Anthropic, with a structured
   prompt carrying the rubric, AST evidence and test results, plus
   few-shot examples from faculty overrides (Module 12). The response is
   validated as JSON and clamped to rubric bounds.
@@ -12,13 +11,14 @@ Two evaluators behind one contract (criterion-wise marks + errors):
   flags. It is labeled "evidence" in results so nobody mistakes it for
   an LLM grade.
 
-Set GRADING_LLM_PROVIDER=ollama|openai|anthropic|evidence to force a provider.
+Set GRADING_LLM_PROVIDER=gemini|ollama|openai|anthropic|evidence to force a provider.
 """
 
 import json
 import os
 import urllib.request
 import time
+from urllib.parse import quote
 from typing import Any
 
 
@@ -184,6 +184,33 @@ class LLMEvaluator:
         self.api_key = api_key
 
     def _call(self, prompt: str) -> str:
+        if self.provider == "gemini":
+            model = quote(
+                os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
+                safe="-_.",
+            )
+            request = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=json.dumps(
+                    {
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "temperature": 0,
+                            "responseMimeType": "application/json",
+                        },
+                    }
+                ).encode(),
+                headers={
+                    "x-goog-api-key": self.api_key,
+                    "Content-Type": "application/json",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payload = json.load(response)
+            return "".join(
+                part.get("text", "")
+                for part in payload["candidates"][0]["content"]["parts"]
+            )
         if self.provider == "ollama":
             base_url = os.environ.get(
                 "OLLAMA_BASE_URL", "http://localhost:11434"
@@ -309,6 +336,15 @@ def get_evaluator() -> Any:
         return EvidenceEvaluator()
     if forced == "ollama":
         return LLMEvaluator("ollama", "")
+    if forced == "gemini":
+        key = os.environ.get("GEMINI_API_KEY")
+        if not key:
+            raise ValueError(
+                "GRADING_LLM_PROVIDER=gemini requires GEMINI_API_KEY."
+            )
+        return LLMEvaluator("gemini", key)
+    if not forced and os.environ.get("GEMINI_API_KEY"):
+        return LLMEvaluator("gemini", os.environ["GEMINI_API_KEY"])
     if forced == "openai" or (not forced and os.environ.get("OPENAI_API_KEY")):
         key = os.environ.get("OPENAI_API_KEY")
         if key:
