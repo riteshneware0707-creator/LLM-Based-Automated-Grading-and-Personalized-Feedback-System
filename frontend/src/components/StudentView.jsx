@@ -4,9 +4,10 @@ import { REGNO_PATTERN, sampleBatchStudents } from "../mockData";
 import { RubricBreakdown } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
 import { apiUrl } from "../api";
+import { gradingSourceLabel } from "../gradingSource";
 
 // Student interface is view-only, end to end: the teacher grades the
-// batch (LLM first, teacher marking after), results are stored on the
+// batch (automatic grading first, teacher marking after), results are stored on the
 // backend, and the student fetches theirs by registration number from
 // any computer. Sample data is only a labelled fallback when the
 // backend has no result for that regno.
@@ -25,6 +26,8 @@ function questionsOf(student) {
     testsPassed: r.test_summary?.passed ?? 0,
     testsTotal: r.test_summary?.total ?? 0,
     rubricBreakdown: r.criterion_evaluations || [],
+    evaluator_provider: r.evaluator_provider ?? student?.evaluator_provider,
+    evaluator_model: r.evaluator_model ?? student?.evaluator_model,
   }));
 }
 
@@ -79,6 +82,7 @@ export default function StudentView() {
 
   const questions = student ? questionsOf(student) : [];
   const isMulti = questions.length > 1;
+  const gradingSource = student ? gradingSourceLabel(student) : "Automated grading";
   const finalMarks = student ? (student.teacherMarks ?? student.llmMarks) : 0;
   const percent = student?.maxMarks ? Math.round((finalMarks / student.maxMarks) * 100) : 0;
   const testsPassed = questions.reduce((a, q) => a + (q.testsPassed || 0), 0);
@@ -115,8 +119,8 @@ export default function StudentView() {
             </div>
             <p className="muted">
               {student.teacherMarks != null
-                ? `Teacher marked (${student.teacherMarks}/${student.maxMarks}) after LLM grading (${student.llmMarks}/${student.maxMarks}).`
-                : `LLM graded (${student.llmMarks}/${student.maxMarks}). Teacher marking is still pending.`}
+                ? `Teacher marks (${student.teacherMarks}/${student.maxMarks}) · ${gradingSource} score (${student.llmMarks}/${student.maxMarks}).`
+                : `${gradingSource} score (${student.llmMarks}/${student.maxMarks}). Teacher review is still pending.`}
               {student.updatedAt && <> · Updated {new Date(student.updatedAt).toLocaleString()}</>}
             </p>
             {student.reviewComment && (
@@ -150,7 +154,7 @@ export default function StudentView() {
                         <strong>{shown}<small>/{q.maxMarks}</small></strong>
                       </div>
                       <div className="bar"><span className="full" style={{ width: `${q.maxMarks ? (shown / q.maxMarks) * 100 : 0}%` }} /></div>
-                      <p className="muted small">Tests {q.testsPassed}/{q.testsTotal} passed{teacher != null && teacher !== q.marks ? ` · Teacher ${teacher}, LLM ${q.marks}` : ""}</p>
+                      <p className="muted small">Tests {q.testsPassed}/{q.testsTotal} passed{teacher != null && teacher !== q.marks ? ` · Teacher ${teacher}, automatic grade ${q.marks}` : ""}</p>
                     </li>
                   );
                 })}
@@ -171,7 +175,7 @@ export default function StudentView() {
                     <h3>{q.label.toUpperCase()}. {q.title}</h3>
                     <span className="badge badge-good">
                       {teacher != null && teacher !== q.marks
-                        ? <>Teacher {teacher}/{q.maxMarks} · LLM {q.marks}</>
+                        ? <>Teacher {teacher}/{q.maxMarks} · Auto {q.marks}</>
                         : <>{q.marks}/{q.maxMarks} marks</>}
                     </span>
                   </div>

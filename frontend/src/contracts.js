@@ -9,7 +9,7 @@ export const PIPELINE_STAGES = [
   { id: "rubric", module: 3, label: "Rubric", detail: "Criteria matched" },
   { id: "static", module: 4, label: "Static analysis", detail: "AST checks" },
   { id: "execution", module: 5, label: "Execution", detail: "Sandboxed tests" },
-  { id: "evaluation", module: 6, label: "LLM evaluation", detail: "Rubric grading" },
+  { id: "evaluation", module: 6, label: "Automated evaluation", detail: "Rubric grading" },
   { id: "scoring", module: 7, label: "Scoring", detail: "Weighted total" },
   { id: "feedback", module: 9, label: "Feedback", detail: "Student + teacher" },
 ];

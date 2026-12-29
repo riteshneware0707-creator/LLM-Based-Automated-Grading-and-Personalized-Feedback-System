@@ -140,6 +140,8 @@ def test_batch_student_includes_submission_tests_without_hidden_inputs():
 
     student = _batch_student("25BCE1234.pdf", extraction, grade)
 
+    assert student["evaluator_provider"] == grade["evaluator_provider"]
+    assert student["evaluator_model"] == grade["evaluator_model"]
     assert student["problem"]["title"] == "Calculate total with discount"
     assert student["problem"]["description"] == QUESTION
     assert student["problem"]["requiredFunction"] == "calculate_total"

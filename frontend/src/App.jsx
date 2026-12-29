@@ -10,6 +10,7 @@ import SubmissionDetails from "./components/SubmissionDetails";
 import TeacherDashboard from "./components/TeacherDashboard";
 import StudentView from "./components/StudentView";
 import { apiUrl } from "./api";
+import { gradingSourceLabel } from "./gradingSource";
 
 const SINGLE_SUBMISSION_STORAGE_KEY = "grading-single-submission-id";
 
@@ -356,7 +357,7 @@ export default function App() {
                 <div className="dashboard-page-head">
                   <div>
                     <h1>Evaluation</h1>
-                    <p className="muted">{selectedFile?.name || "Submission"} · LLM {grade?.total_score}/{grade?.max_score}
+                    <p className="muted">{selectedFile?.name || "Submission"} · {grade && `${gradingSourceLabel(grade)} ${grade.total_score}/${grade.max_score}`}
                       {singleSavedMarks != null && <> · Teacher {singleSavedMarks}/{grade?.max_score}</>}</p>
                   </div>
                   <button type="button" className="btn btn-outline" onClick={clearFile}>
@@ -391,19 +392,21 @@ export default function App() {
                     <aside className="review-sidebar card" aria-label="Teacher review">
                       <div className="card-title">
                         <h2><MessageSquareText size={17} /> Teacher review</h2>
-                        <span className="badge">LLM {grade.total_score}/{grade.max_score}</span>
+                        <span className="badge" title={`Graded by ${gradingSourceLabel(grade)}`}>
+                          Auto {grade.total_score}/{grade.max_score}
+                        </span>
                       </div>
                       <h3 className="section-title">Change marks</h3>
                       <p className="muted small">Change the marks here and comment on why.</p>
                       <label className="field">
                         Teacher marks (0–{grade.max_score})
                         <input type="number" min="0" max={grade.max_score} step="0.5" value={singleTeacherMarks}
-                          onChange={(e) => setSingleTeacherMarks(e.target.value)} placeholder={`LLM gave ${grade.total_score}`} />
+                          onChange={(e) => setSingleTeacherMarks(e.target.value)} placeholder={`Automatic grade: ${grade.total_score}`} />
                       </label>
                       <label className="field">
                         Review comment — why were the marks changed?
                         <textarea rows="4" value={singleReviewComment} onChange={(e) => setSingleReviewComment(e.target.value)}
-                          placeholder="Required if marks differ from the LLM…" />
+                          placeholder="Required if marks differ from the automatic grade…" />
                       </label>
                       {singleTeacherMarks !== "" && Number(singleTeacherMarks) !== grade.total_score && (
                         <div className="alert alert-warn">
@@ -415,7 +418,7 @@ export default function App() {
                           <Check size={14} /> Save marks &amp; comment
                         </button>
                         <button type="button" className="btn btn-outline" disabled={savingSingleMarking} onClick={() => saveSingleMarking(true)}>
-                          Keep LLM marks ({grade.total_score})
+                          Keep automatic marks ({grade.total_score})
                         </button>
                       </div>
                       {singleSavedMarks != null && (

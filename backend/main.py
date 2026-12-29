@@ -800,6 +800,12 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
             "requiredFunction": result.get("required_function"),
             "bannedTerms": (result.get("static_analysis") or {}).get("banned_terms", []),
             "rubricBreakdown": result.get("criterion_evaluations", []),
+            "evaluator_provider": result.get(
+                "evaluator_provider", grade.get("evaluator_provider")
+            ),
+            "evaluator_model": result.get(
+                "evaluator_model", grade.get("evaluator_model")
+            ),
         })
     input_tokens = max(1, len(extraction.get("extracted_text", "")) // 4)
     output_tokens = max(1, len(grade.get("student_feedback", "")) // 4)
@@ -810,6 +816,9 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
         "status": "Teacher marked" if grade.get("teacher_marks") is not None else status,
         "llmMarks": grade.get("total_score", 0),
         "maxMarks": grade.get("max_score", 10),
+        "evaluator": grade.get("evaluator"),
+        "evaluator_provider": grade.get("evaluator_provider"),
+        "evaluator_model": grade.get("evaluator_model"),
         "teacherMarks": grade.get("teacher_marks"),
         "teacherQuestionMarks": grade.get("teacher_question_marks", {}),
         "feedback": grade.get("student_feedback", ""),

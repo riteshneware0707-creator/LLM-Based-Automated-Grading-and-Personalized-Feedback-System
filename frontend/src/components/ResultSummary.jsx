@@ -1,4 +1,5 @@
 import { AlertTriangle, BarChart3, Check, X } from "lucide-react";
+import { gradingSourceLabel } from "../gradingSource";
 
 function ScoreRing({ percent, total, max }) {
   const r = 59, c = 2 * Math.PI * r;
@@ -31,7 +32,7 @@ export default function ResultSummary({ grade, role }) {
           ) : (
             <span className="badge badge-good"><Check size={12} /> Auto-finalized</span>
           )}
-          <span className="muted small">{grade.evaluator} evaluator</span>
+          <span className="muted small">Graded by {gradingSourceLabel(grade)}</span>
         </div>
       </div>
 

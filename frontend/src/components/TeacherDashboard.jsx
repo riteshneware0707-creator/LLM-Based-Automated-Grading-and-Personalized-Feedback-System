@@ -3,6 +3,7 @@ import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive,
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
 import { apiUrl } from "../api";
+import { gradingSourceLabel, gradingStatusLabel } from "../gradingSource";
 
 // Per-question detail for a student: prefer the backend questions
 // array, fall back to grade.question_results (older backend deploy).
@@ -21,6 +22,8 @@ function questionsOf(student) {
     testsPassed: r.test_summary?.passed ?? 0,
     testsTotal: r.test_summary?.total ?? 0,
     rubricBreakdown: r.criterion_evaluations || [],
+    evaluator_provider: r.evaluator_provider,
+    evaluator_model: r.evaluator_model,
   }));
 }
 
@@ -49,7 +52,7 @@ export default function TeacherDashboard({ onToast }) {
   const selected = students.find((s) => s.regno === selectedRegno) || students[0] || null;
   const selectedQuestions = questionsOf(selected);
   const isMulti = selectedQuestions.length > 1;
-  // Teacher total = sum of per-question teacher marks (LLM marks where
+  // Teacher total = sum of per-question teacher marks (automatic marks where
   // the teacher left a question untouched).
   const questionTeacherTotal = isMulti
     ? selectedQuestions.reduce((sum, q) => {
@@ -72,7 +75,8 @@ export default function TeacherDashboard({ onToast }) {
   const visibleStudents = students.filter((student) => {
     const query = studentQuery.trim().toLowerCase();
     const matchesQuery = !query || `${student.regno} ${student.name} ${student.feedback} ${student.reviewComment}`.toLowerCase().includes(query);
-    const matchesStatus = statusFilter === "All submissions" || student.status === statusFilter;
+    const storedFilterStatus = statusFilter === "Auto graded" ? "LLM graded" : statusFilter;
+    const matchesStatus = statusFilter === "All submissions" || student.status === storedFilterStatus;
     return matchesQuery && matchesStatus;
   });
 
@@ -266,7 +270,7 @@ export default function TeacherDashboard({ onToast }) {
         <section className="card">
           <div className="card-title"><h2><Users size={17} /> What happens next</h2></div>
           <ol className="batch-next-steps">
-            <li><strong>LLM grades everyone</strong><span>Correctness, syntax, functions and whitelist terms, with tokens counted.</span></li>
+            <li><strong>Automatic grading evaluates every submission</strong><span>Review rubric marks, test results and feedback in one class dashboard.</span></li>
             <li><strong>You scan the dashboard</strong><span>Regno, marks, status and feedback for the whole class.</span></li>
             <li><strong>You review who needs it</strong><span>Open View work, change marks, and comment why.</span></li>
           </ol>
@@ -322,7 +326,7 @@ export default function TeacherDashboard({ onToast }) {
                   <span className="badge badge-good">{selected.teacherMarks ?? selected.llmMarks}/{selected.maxMarks} marks</span>
                 </div>
                 <p className="muted">
-                  {selected.status} · LLM {selected.llmMarks}/{selected.maxMarks}
+                  {gradingStatusLabel(selected.status)} · {gradingSourceLabel(selected)} score {selected.llmMarks}/{selected.maxMarks}
                   {selected.teacherMarks != null && <> · Teacher {selected.teacherMarks}/{selected.maxMarks}</>}
                   {" "}· {(selected.tokens.input + selected.tokens.output).toLocaleString()} tokens
                 </p>
@@ -335,7 +339,7 @@ export default function TeacherDashboard({ onToast }) {
                           <h3>{q.label.toUpperCase()}. {q.title}</h3>
                           <span className="badge badge-good">
                             {selected.teacherQuestionMarks?.[q.id] != null && selected.teacherQuestionMarks[q.id] !== q.marks
-                              ? <>Teacher {selected.teacherQuestionMarks[q.id]}/{q.maxMarks} · LLM {q.marks}</>
+                              ? <>Teacher {selected.teacherQuestionMarks[q.id]}/{q.maxMarks} · Auto {q.marks}</>
                               : <>{q.marks}/{q.maxMarks} marks</>}
                           </span>
                         </div>
@@ -363,7 +367,7 @@ export default function TeacherDashboard({ onToast }) {
                     <CodeViewer code={selected.submission?.code} language={selected.submission?.language} />
                     <h3 className="section-title">Rubric breakdown</h3>
                     <RubricBreakdown student={selected} />
-                    <h3 className="section-title">LLM feedback</h3>
+                    <h3 className="section-title">Automated feedback</h3>
                     <div className="feedback"><p>{selected.feedback}</p></div>
                   </>
                 )}
@@ -387,7 +391,7 @@ export default function TeacherDashboard({ onToast }) {
             <div className="ledger-tools">
               <label className="ledger-search"><Search size={16} /><span className="sr-only">Search students and feedback</span><input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} placeholder="Find student, ID or feedback" /></label>
               <div className="ledger-filters" role="group" aria-label="Filter submissions by status">
-                {["All submissions", "Needs review", "Teacher marked", "LLM graded"].map((status) => <button type="button" key={status} className={statusFilter === status ? "is-active" : ""} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>{status}{status === "Needs review" && awaiting > 0 ? <b>{awaiting}</b> : null}</button>)}
+                {["All submissions", "Needs review", "Teacher marked", "Auto graded"].map((status) => <button type="button" key={status} className={statusFilter === status ? "is-active" : ""} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>{status}{status === "Needs review" && awaiting > 0 ? <b>{awaiting}</b> : null}</button>)}
               </div>
             </div>
             <div className="table-wrap">
@@ -402,9 +406,9 @@ export default function TeacherDashboard({ onToast }) {
                       <td><strong>{s.regno}</strong><small>{s.name}</small></td>
                       <td>
                         <strong>{s.teacherMarks ?? s.llmMarks}/{s.maxMarks}</strong>
-                        <small>{s.teacherMarks != null ? `Teacher · LLM ${s.llmMarks}` : "LLM"}</small>
+                        <small>{s.teacherMarks != null ? `Teacher · Auto ${s.llmMarks}` : "Auto"}</small>
                       </td>
-                      <td><span className={`badge ${s.status === "Teacher marked" ? "badge-good" : s.status === "Needs review" ? "badge-warn" : ""}`}>{s.status}</span></td>
+                      <td><span className={`badge ${s.status === "Teacher marked" ? "badge-good" : s.status === "Needs review" ? "badge-warn" : ""}`}>{gradingStatusLabel(s.status)}</span></td>
                       <td className="feedback-cell">{s.reviewComment || s.feedback}</td>
                       <td>{(s.tokens.input + s.tokens.output).toLocaleString()}</td>
                       <td>
@@ -432,7 +436,7 @@ export default function TeacherDashboard({ onToast }) {
             <h2><MessageSquareText size={17} /> Teacher review</h2>
             <span className="badge">{selected.regno}</span>
           </div>
-          <p className="muted">{selected.name} · LLM marks <strong>{selected.llmMarks}/{selected.maxMarks}</strong>
+          <p className="muted">{selected.name} · {gradingSourceLabel(selected)} score <strong>{selected.llmMarks}/{selected.maxMarks}</strong>
             {selected.teacherMarks != null && <> · Teacher marks <strong>{selected.teacherMarks}/{selected.maxMarks}</strong></>}</p>
 
 
@@ -445,23 +449,23 @@ export default function TeacherDashboard({ onToast }) {
             <>
               {selectedQuestions.map((q) => (
                 <label key={q.id} className="field">
-                  {q.label.toUpperCase()}. {q.title} (0–{q.maxMarks}) · LLM {q.marks}
+                  {q.label.toUpperCase()}. {q.title} (0–{q.maxMarks}) · Auto {q.marks}
                   <input type="number" min="0" max={q.maxMarks} step="0.5"
                     value={questionMarks[q.id] ?? ""}
                     onChange={(e) => setQuestionMarks((m) => ({ ...m, [q.id]: e.target.value }))}
-                    placeholder={`LLM gave ${q.marks}`} />
+                    placeholder={`Automatic grade: ${q.marks}`} />
                 </label>
               ))}
               <p className="teacher-total">
                 Teacher total <strong>{Math.round(questionTeacherTotal * 10) / 10}/{selected.maxMarks}</strong>
-                <span className="muted"> · LLM total {selected.llmMarks}/{selected.maxMarks}</span>
+                <span className="muted"> · Automatic total {selected.llmMarks}/{selected.maxMarks}</span>
               </p>
             </>
           ) : (
             <label className="field">
               Teacher marks (0–{selected.maxMarks})
               <input type="number" min="0" max={selected.maxMarks} step="0.5" value={teacherMarks}
-                onChange={(e) => setTeacherMarks(e.target.value)} placeholder={`LLM gave ${selected.llmMarks}`} />
+                onChange={(e) => setTeacherMarks(e.target.value)} placeholder={`Automatic grade: ${selected.llmMarks}`} />
             </label>
           )}
           <label className="field">
@@ -471,12 +475,12 @@ export default function TeacherDashboard({ onToast }) {
           </label>
           {isMulti && anyQuestionChanged && (
             <div className="alert alert-warn">
-              Total will change {selected.llmMarks} → {Math.round(questionTeacherTotal * 10) / 10}. A comment explaining why is required.
+              Total will change {selected.llmMarks} → {Math.round(questionTeacherTotal * 10) / 10}. A comment explaining the change is required.
             </div>
           )}
           {!isMulti && teacherMarks !== "" && Number(teacherMarks) !== selected.llmMarks && (
             <div className="alert alert-warn">
-              Marks will change {selected.llmMarks} → {teacherMarks}. A comment explaining why is required.
+              Marks will change {selected.llmMarks} → {teacherMarks}. A comment explaining the change is required.
             </div>
           )}
           <div className="review-actions">
@@ -484,7 +488,7 @@ export default function TeacherDashboard({ onToast }) {
               <Check size={14} /> Save marks &amp; comment
             </button>
             <button type="button" className="btn btn-outline" onClick={() => saveTeacherMarking(true)}>
-              Keep LLM marks ({selected.llmMarks})
+              Keep automatic marks ({selected.llmMarks})
             </button>
           </div>
         </aside>
