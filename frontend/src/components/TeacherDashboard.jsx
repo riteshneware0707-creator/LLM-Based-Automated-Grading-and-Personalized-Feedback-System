@@ -197,7 +197,10 @@ export default function TeacherDashboard({ onToast }) {
           <span>1</span> Upload submissions
         </button>
         <span className="batch-steps-arrow" aria-hidden="true">→</span>
-        <button type="button" className={batchPage === "dashboard" ? "is-active" : ""} onClick={() => setBatchPage("dashboard")}>
+        <button type="button" className={batchPage === "dashboard" ? "is-active" : ""}
+          disabled={!students.length}
+          title={students.length ? "Evaluation dashboard" : "Grade a submission first — the dashboard opens after grading"}
+          onClick={() => { if (students.length) setBatchPage("dashboard"); }}>
           <span>2</span> Evaluation dashboard
         </button>
       </nav>
@@ -270,11 +273,6 @@ export default function TeacherDashboard({ onToast }) {
         </section>
       </div>
 
-      <div className="review-actions">
-        <button type="button" className="btn btn-outline" onClick={() => setBatchPage("dashboard")}>
-          View evaluation dashboard →
-        </button>
-      </div>
       </>
       )}
 
@@ -493,17 +491,7 @@ export default function TeacherDashboard({ onToast }) {
         )}
       </div>
       </>
-      ) : (
-        <section className="card">
-          <div className="empty">
-            <strong>No batch results yet</strong>
-            <span>Upload a ZIP of student submissions to populate this dashboard.</span>
-            <button type="button" className="btn btn-primary" onClick={() => setBatchPage("upload")}>
-              <Upload size={14} /> Upload submissions
-            </button>
-          </div>
-        </section>
-      )}
+      ) : null}
       </>
       )}
     </section>

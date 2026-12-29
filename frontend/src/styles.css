@@ -491,6 +491,7 @@ h1, h2, h3, .brand-name, .stat strong, .score-pill, .drop-title { font-family: v
 .batch-steps button span { border: 0; border-radius: 999px; background: var(--surface-3); width: 20px; height: 20px; }
 .batch-steps button.is-active { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .batch-steps button.is-active span { background: rgba(127,127,127,.35); }
+.batch-steps button:disabled { opacity: .45; cursor: not-allowed; }
 .drop-zone { border: 1.5px dashed var(--border-strong); border-radius: var(--radius); background: var(--surface-2); }
 .upload-icon { border-radius: 10px; border: 1px solid var(--border); }
 .drop-title { font-size: 18px; font-weight: 650; }
