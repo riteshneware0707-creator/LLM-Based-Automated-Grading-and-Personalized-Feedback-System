@@ -1,5 +1,10 @@
-import pymupdf as fitz
+import asyncio
 
+import pytest
+import pymupdf as fitz
+from fastapi import HTTPException
+
+import main
 from main import (
     extract_code_blocks,
     extract_question_submissions,
@@ -8,6 +13,16 @@ from main import (
     normalize_text,
     parse_pdf,
 )
+
+
+class FakeUpload:
+    def __init__(self, filename, content_type, contents):
+        self.filename = filename
+        self.content_type = content_type
+        self.contents = contents
+
+    async def read(self, size=-1):
+        return self.contents if size < 0 else self.contents[:size]
 
 
 def test_normalize_text_preserves_indentation_and_cleans_pdf_artifacts():
@@ -97,6 +112,66 @@ def test_parse_pdf_returns_structured_sections_and_code():
     assert result["sections"]["question"] == "Write a function."
     assert result["code_blocks"][0]["language"] == "python"
     assert "def add" in result["code_blocks"][0]["code"]
+
+
+def test_parse_pdf_warns_for_blank_and_unrelated_documents():
+    blank_document = fitz.open()
+    blank_document.new_page()
+    blank_pdf = blank_document.tobytes()
+    blank_document.close()
+
+    unrelated_document = fitz.open()
+    unrelated_page = unrelated_document.new_page()
+    unrelated_page.insert_text((40, 60), "Meeting agenda: bring snacks.")
+    unrelated_pdf = unrelated_document.tobytes()
+    unrelated_document.close()
+
+    blank_result = parse_pdf(blank_pdf)
+    unrelated_result = parse_pdf(unrelated_pdf)
+
+    assert blank_result["code_blocks"] == []
+    assert any("scanned" in warning for warning in blank_result["warnings"])
+    assert any("No code was extracted" in warning for warning in blank_result["warnings"])
+    assert unrelated_result["code_blocks"] == []
+    assert any("No code was extracted" in warning for warning in unrelated_result["warnings"])
+
+
+def test_parse_pdf_rejects_unreadable_and_password_protected_files():
+    with pytest.raises(HTTPException) as unreadable:
+        parse_pdf(b"not a PDF")
+    assert unreadable.value.status_code == 422
+
+    encrypted_document = fitz.open()
+    encrypted_document.new_page()
+    encrypted_pdf = encrypted_document.tobytes(
+        encryption=fitz.PDF_ENCRYPT_AES_256,
+        owner_pw="owner",
+        user_pw="user",
+    )
+    encrypted_document.close()
+
+    with pytest.raises(HTTPException) as encrypted:
+        parse_pdf(encrypted_pdf)
+    assert encrypted.value.status_code == 422
+
+
+def test_extract_pdf_rejects_bad_signatures_and_oversized_uploads(monkeypatch):
+    with pytest.raises(HTTPException) as bad_signature:
+        asyncio.run(
+            main.extract_pdf(
+                FakeUpload("submission.pdf", "application/pdf", b"not a PDF")
+            )
+        )
+    assert bad_signature.value.status_code == 415
+
+    monkeypatch.setattr(main, "MAX_PDF_SIZE", 4)
+    with pytest.raises(HTTPException) as too_large:
+        asyncio.run(
+            main.extract_pdf(
+                FakeUpload("submission.pdf", "application/pdf", b"%PDF-oversized")
+            )
+        )
+    assert too_large.value.status_code == 413
 
 
 def test_parse_pdf_extracts_metadata_and_code_from_generic_headings():

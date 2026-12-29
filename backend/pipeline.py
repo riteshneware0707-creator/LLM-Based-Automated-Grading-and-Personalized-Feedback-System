@@ -4,7 +4,7 @@ from typing import Any
 
 import storage
 from evaluation import EvidenceEvaluator, get_evaluator
-from rubric import match_question, parse_rubric
+from rubric import match_question, parse_rubric, rubric_is_usable
 from sandbox import run_tests
 from scoring_feedback import confidence_check, generate_feedback, score
 from static_analysis import analyze_code
@@ -35,18 +35,39 @@ def _grade_one(
 ) -> dict[str, Any]:
     sections = extraction.get("sections", {})
     code_blocks = extraction.get("code_blocks", [])
-    code = code_blocks[0]["code"] if code_blocks else ""
-    language = (code_blocks[0].get("language") if code_blocks else None) or (
+    code_block = next(
+        (
+            block
+            for block in code_blocks
+            if isinstance(block, dict)
+            and isinstance(block.get("code"), str)
+            and block["code"].strip()
+        ),
+        {},
+    )
+    code = code_block.get("code", "")
+    has_code = bool(code.strip())
+    language = code_block.get("language") or (
         extraction.get("static_analysis") or {}
     ).get("language")
 
     # Module 3: rubric criteria + question-bank match (test cases, topics)
-    criteria = parse_rubric(sections.get("rubric", ""))
+    rubric_value = sections.get("rubric", "")
+    rubric_text = rubric_value if isinstance(rubric_value, str) else ""
+    criteria = parse_rubric(rubric_text)
+    rubric_parseable = None
+    if rubric_text.strip():
+        rubric_parseable = rubric_is_usable(rubric_text)
+    elif not isinstance(rubric_value, str) and rubric_value is not None:
+        rubric_parseable = False
     bank_entry = match_question(sections.get("question", ""), code)
 
     # Module 4: static analysis (reuse extraction's analysis when present)
-    static_analysis = extraction.get("static_analysis") or (
-        analyze_code(code, language=language) if code else None
+    static_analysis = (
+        extraction.get("static_analysis")
+        or analyze_code(code, language=language)
+        if has_code
+        else None
     )
     language = (static_analysis or {}).get("language") or language
 
@@ -54,43 +75,59 @@ def _grade_one(
     # An empty explicit list means "none extracted", not "run no tests":
     # fall back to the matched question-bank test cases.
     test_cases = explicit_test_cases or (bank_entry or {}).get("test_cases", [])
-    test_summary = run_tests(code, test_cases, language=language) if code else {
+    test_summary = run_tests(code, test_cases, language=language) if has_code else {
         "passed": 0, "total": 0, "pass_rate": None,
         "first_failure": "No code was extracted", "results": [],
         "runner": "none", "load_error": None, "language": language,
     }
 
     # Module 6: rubric evaluation (configured LLM or evidence fallback)
-    evaluator = get_evaluator()
-    evaluator_name = getattr(evaluator, "name", "evidence")
-    evaluator_provider = getattr(evaluator, "provider", "evidence")
-    evaluator_model = getattr(evaluator, "model_name", "evidence")
-    try:
-        if evaluator_name == "llm":
-            evaluations = evaluator.evaluate(
+    if has_code:
+        evaluator = get_evaluator()
+        evaluator_name = getattr(evaluator, "name", "evidence")
+        evaluator_provider = getattr(evaluator, "provider", "evidence")
+        evaluator_model = getattr(evaluator, "model_name", "evidence")
+        try:
+            if evaluator_name == "llm":
+                evaluations = evaluator.evaluate(
+                    criteria=criteria,
+                    static_analysis=static_analysis,
+                    test_summary=test_summary,
+                    code=code,
+                    question=sections.get("question", ""),
+                    few_shot=storage.few_shot_examples(),
+                )
+            else:
+                evaluations = evaluator.evaluate(
+                    criteria=criteria,
+                    static_analysis=static_analysis,
+                    test_summary=test_summary,
+                    code=code,
+                )
+        except Exception:
+            # A failed LLM call must not fail grading: fall back to evidence.
+            evaluations = EvidenceEvaluator().evaluate(
                 criteria=criteria,
                 static_analysis=static_analysis,
                 test_summary=test_summary,
                 code=code,
-                question=sections.get("question", ""),
-                few_shot=storage.few_shot_examples(),
             )
-        else:
-            evaluations = evaluator.evaluate(
-                criteria=criteria,
-                static_analysis=static_analysis,
-                test_summary=test_summary,
-                code=code,
-            )
-    except Exception:
-        # A failed LLM call must not fail grading: fall back to evidence.
-        evaluations = EvidenceEvaluator().evaluate(
-            criteria=criteria,
-            static_analysis=static_analysis,
-            test_summary=test_summary,
-            code=code,
-        )
-        evaluator_name = "evidence (LLM fallback)"
+            evaluator_name = "evidence (LLM fallback)"
+            evaluator_provider = "evidence"
+            evaluator_model = "evidence"
+    else:
+        evaluations = [
+            {
+                "criterion_id": criterion["id"],
+                "description": criterion["description"],
+                "marks_awarded": 0.0,
+                "max_marks": float(criterion["max_marks"]),
+                "justification": "No code was extracted, so this criterion could not be assessed.",
+                "errors": ["No code was extracted; faculty review is required."],
+            }
+            for criterion in criteria
+        ]
+        evaluator_name = "evidence (no code)"
         evaluator_provider = "evidence"
         evaluator_model = "evidence"
 
@@ -101,6 +138,8 @@ def _grade_one(
         test_summary=test_summary,
         static_analysis=static_analysis,
         sections=sections,
+        code_present=has_code,
+        rubric_parseable=rubric_parseable,
     )
 
     # Modules 9-10: feedback + suggestions (class stats from Module 11)

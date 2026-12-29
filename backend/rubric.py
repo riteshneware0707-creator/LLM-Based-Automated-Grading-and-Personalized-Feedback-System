@@ -8,6 +8,7 @@ over a curated bank covers the MVP and keeps the same output contract.
 """
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -54,12 +55,41 @@ def parse_rubric(rubric_text: str) -> list[dict[str, Any]]:
                 "max_marks": float(match.group("marks")),
             }
         )
-    if not criteria:
+    try:
+        total = math.fsum(c["max_marks"] for c in criteria)
+    except OverflowError:
+        total = math.inf
+    if (
+        not criteria
+        or not math.isfinite(total)
+        or total <= 0
+        or any(not math.isfinite(c["max_marks"]) or c["max_marks"] <= 0 for c in criteria)
+    ):
         criteria = [dict(c) for c in DEFAULT_CRITERIA]
-    total = sum(c["max_marks"] for c in criteria) or 1.0
+        total = math.fsum(c["max_marks"] for c in criteria)
     for criterion in criteria:
         criterion["weight"] = round(criterion["max_marks"] / total, 4)
     return criteria
+
+
+def rubric_is_usable(rubric_text: str) -> bool:
+    """Return whether the supplied rubric contains finite, positive mark values."""
+    matches = list(_CRITERION_PATTERN.finditer(rubric_text or ""))
+    if not matches:
+        return False
+    criterion_ids = [_slug(match.group("name")) for match in matches]
+    if len(set(criterion_ids)) != len(criterion_ids):
+        return False
+    marks = [float(match.group("marks")) for match in matches]
+    try:
+        total = math.fsum(marks)
+    except OverflowError:
+        return False
+    return (
+        math.isfinite(total)
+        and total > 0
+        and all(math.isfinite(mark) and mark > 0 for mark in marks)
+    )
 
 
 def load_question_bank() -> list[dict[str, Any]]:

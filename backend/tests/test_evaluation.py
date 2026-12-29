@@ -4,7 +4,7 @@ import urllib.request
 
 import pytest
 
-from evaluation import LLMEvaluator, get_evaluator
+from evaluation import EvidenceEvaluator, LLMEvaluator, get_evaluator
 
 
 def test_anthropic_defaults_to_claude_sonnet_5_5(monkeypatch):
@@ -124,3 +124,85 @@ def test_forced_gemini_requires_api_key(monkeypatch):
 
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
         get_evaluator()
+
+
+@pytest.mark.parametrize(
+    ("evaluations", "message"),
+    [
+        (
+            [
+                {"criterion_id": "correctness", "marks_awarded": 5},
+                {"criterion_id": "correctness", "marks_awarded": 5},
+            ],
+            "duplicate",
+        ),
+        (
+            [
+                {"criterion_id": "correctness", "marks_awarded": float("nan")},
+                {"criterion_id": "logic", "marks_awarded": 0},
+            ],
+            "finite",
+        ),
+        (
+            [
+                {"criterion_id": "correctness", "marks_awarded": True},
+                {"criterion_id": "logic", "marks_awarded": 0},
+            ],
+            "numeric",
+        ),
+        (
+            [
+                {"criterion_id": "correctness", "marks_awarded": 10**400},
+                {"criterion_id": "logic", "marks_awarded": 0},
+            ],
+            "numeric",
+        ),
+        (
+            [
+                {"criterion_id": "correctness", "marks_awarded": 5},
+                {"criterion_id": "logic"},
+            ],
+            "missing awarded marks",
+        ),
+    ],
+)
+def test_llm_rejects_malformed_criterion_results(monkeypatch, evaluations, message):
+    evaluator = LLMEvaluator("gemini", "test-key")
+    response = json.dumps({"criterion_evaluations": evaluations})
+    monkeypatch.setattr(evaluator, "_call", lambda prompt: response)
+    criteria = [
+        {"id": "correctness", "description": "Correctness", "max_marks": 5},
+        {"id": "logic", "description": "Logic", "max_marks": 5},
+    ]
+
+    with pytest.raises(ValueError, match=message):
+        evaluator.evaluate(
+            criteria=criteria,
+            static_analysis=None,
+            test_summary=None,
+            code="def solve():\n    return 1",
+        )
+
+
+def test_evaluators_keep_small_fractional_rubric_marks_in_bounds(monkeypatch):
+    criteria = [{"id": "style", "description": "Style", "max_marks": 0.3}]
+    evidence_result = EvidenceEvaluator().evaluate(
+        criteria=criteria,
+        static_analysis={"syntax_ok": True},
+        test_summary=None,
+        code="pass",
+    )
+    evaluator = LLMEvaluator("gemini", "test-key")
+    response = json.dumps(
+        {"criterion_evaluations": [{"criterion_id": "style", "marks_awarded": 0.3}]}
+    )
+    monkeypatch.setattr(evaluator, "_call", lambda prompt: response)
+    llm_result = evaluator.evaluate(
+        criteria=criteria,
+        static_analysis=None,
+        test_summary=None,
+        code="pass",
+    )
+
+    assert evidence_result[0]["marks_awarded"] == 0.3
+    assert llm_result[0]["marks_awarded"] == 0.3

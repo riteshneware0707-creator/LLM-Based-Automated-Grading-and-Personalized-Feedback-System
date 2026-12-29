@@ -15,6 +15,7 @@ Set GRADING_LLM_PROVIDER=gemini|ollama|openai|anthropic|evidence to force a prov
 """
 
 import json
+import math
 import os
 import urllib.request
 import time
@@ -123,7 +124,11 @@ class EvidenceEvaluator:
                 {
                     "criterion_id": cid,
                     "description": criterion["description"],
-                    "marks_awarded": _round_half(_clamp(fraction, 0, 1) * max_marks),
+                    "marks_awarded": _clamp(
+                        _round_half(_clamp(fraction, 0, 1) * max_marks),
+                        0,
+                        max_marks,
+                    ),
                     "max_marks": max_marks,
                     "justification": justification,
                     "errors": errors,
@@ -315,25 +320,61 @@ class LLMEvaluator:
         )
         raw = self._call(prompt)
         parsed = json.loads(raw[raw.find("{") : raw.rfind("}") + 1])
+        if not isinstance(parsed, dict):
+            raise ValueError("LLM response must be a JSON object")
+        response_criteria = parsed.get("criterion_evaluations")
+        if not isinstance(response_criteria, list):
+            raise ValueError("LLM response must include a criterion_evaluations list")
+
         by_id = {c["id"]: c for c in criteria}
+        if len(by_id) != len(criteria):
+            raise ValueError("Rubric criterion IDs must be unique")
         evaluations: list[dict[str, Any]] = []
-        for item in parsed.get("criterion_evaluations", []):
-            criterion = by_id.get(item.get("criterion_id"))
+        seen_ids: set[str] = set()
+        for item in response_criteria:
+            if not isinstance(item, dict):
+                raise ValueError("Each LLM criterion evaluation must be an object")
+            criterion_id = item.get("criterion_id")
+            criterion = by_id.get(criterion_id)
             if not criterion:
-                continue
+                raise ValueError("LLM response contains an unknown rubric criterion")
+            if criterion_id in seen_ids:
+                raise ValueError("LLM response contains a duplicate rubric criterion")
+            seen_ids.add(criterion_id)
+            if "marks_awarded" not in item:
+                raise ValueError("LLM response is missing awarded marks")
+
+            raw_marks = item["marks_awarded"]
+            if isinstance(raw_marks, bool) or not isinstance(raw_marks, (int, float)):
+                raise ValueError("LLM marks must be numeric")
+            try:
+                marks_awarded = float(raw_marks)
+                max_marks = float(criterion["max_marks"])
+            except (TypeError, ValueError, OverflowError, KeyError) as error:
+                raise ValueError("LLM marks must be numeric") from error
+            if not math.isfinite(marks_awarded) or not math.isfinite(max_marks):
+                raise ValueError("LLM marks must be finite numbers")
+            if max_marks < 0:
+                raise ValueError("Rubric maximum marks cannot be negative")
+
+            errors = item.get("errors", [])
+            if not isinstance(errors, list):
+                raise ValueError("LLM criterion errors must be a list")
             evaluations.append(
                 {
                     "criterion_id": criterion["id"],
                     "description": criterion["description"],
-                    "marks_awarded": _round_half(
-                        _clamp(float(item.get("marks_awarded", 0)), 0, float(criterion["max_marks"]))
+                    "marks_awarded": _clamp(
+                        _round_half(_clamp(marks_awarded, 0, max_marks)),
+                        0,
+                        max_marks,
                     ),
-                    "max_marks": float(criterion["max_marks"]),
+                    "max_marks": max_marks,
                     "justification": str(item.get("justification", "")),
-                    "errors": [str(e) for e in item.get("errors", [])],
+                    "errors": [str(error) for error in errors],
                 }
             )
-        if len(evaluations) != len(criteria):
+        if seen_ids != set(by_id):
             raise ValueError("LLM response did not cover every rubric criterion")
         return evaluations
 

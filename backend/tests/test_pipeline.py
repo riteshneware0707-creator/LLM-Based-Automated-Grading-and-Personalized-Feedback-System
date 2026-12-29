@@ -1,15 +1,17 @@
 """End-to-end pipeline tests against the golden-fixture expectations."""
 
+import math
 import os
 
 import pytest
+import pymupdf as fitz
 
 os.environ.setdefault("GRADING_DB_PATH", "/tmp/test-grading.db")
 os.environ.setdefault("GRADING_LLM_PROVIDER", "evidence")
 
 from pipeline import grade_extraction
 import pipeline
-from main import _batch_student
+from main import _batch_student, parse_pdf
 from rubric import parse_rubric
 from sandbox import SandboxUnavailableError, run_tests
 
@@ -45,6 +47,25 @@ def test_rubric_parsing():
     criteria = parse_rubric(RUBRIC)
     assert [c["max_marks"] for c in criteria] == [5.0, 3.0, 2.0]
     assert criteria[0]["id"] == "correctness"
+
+
+@pytest.mark.parametrize(
+    "rubric_text",
+    ["Correctness: 0", "Correctness: 1e309", "no structured rubric marks"],
+)
+def test_invalid_rubrics_use_finite_defaults(rubric_text):
+    criteria = parse_rubric(rubric_text)
+
+    assert [criterion["id"] for criterion in criteria] == [
+        "correctness",
+        "syntax",
+        "required_functions",
+        "whitelist_terms",
+    ]
+    assert all(
+        math.isfinite(criterion["max_marks"]) and criterion["max_marks"] > 0
+        for criterion in criteria
+    )
 
 
 def test_sandbox_runs_tests():
@@ -127,6 +148,143 @@ def test_pipeline_flags_syntax_error_for_review():
     assert broken["submission_id"]
 
 
+def test_pipeline_zeroes_code_free_work_and_requires_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+    monkeypatch.setenv("GRADING_LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    def fail_if_tests_run(*args, **kwargs):
+        raise AssertionError("Tests must not run when no code was extracted")
+
+    monkeypatch.setattr(pipeline, "run_tests", fail_if_tests_run)
+    extraction = extraction_for("")
+    extraction["sections"]["student_answer"] = (
+        "The algorithm should add both values."
+    )
+
+    grade = grade_extraction(extraction)
+
+    assert grade["total_score"] == 0
+    assert grade["needs_faculty_review"] is True
+    assert grade["confidence"] < 0.7
+    assert any("No code was extracted" in reason for reason in grade["confidence_reasons"])
+    assert all(
+        evaluation["marks_awarded"] == 0
+        for evaluation in grade["criterion_evaluations"]
+    )
+    assert grade["evaluator"] == "evidence (no code)"
+    assert grade["test_summary"]["runner"] == "none"
+
+
+def test_blank_pdf_end_to_end_is_zeroed_and_flagged(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+    monkeypatch.setenv("GRADING_LLM_PROVIDER", "evidence")
+    document = fitz.open()
+    document.new_page()
+    pdf_bytes = document.tobytes()
+    document.close()
+    extraction = parse_pdf(pdf_bytes)
+
+    grade = grade_extraction(extraction, "blank.pdf")
+
+    assert grade["total_score"] == 0
+    assert grade["needs_faculty_review"] is True
+    assert grade["submission_id"]
+    assert any("No code was extracted" in warning for warning in extraction["warnings"])
+
+
+def test_pipeline_uses_evidence_fallback_for_invalid_llm_results(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+    monkeypatch.setattr(
+        pipeline,
+        "run_tests",
+        lambda code, test_cases, language=None: {
+            "passed": len(test_cases),
+            "total": len(test_cases),
+            "pass_rate": 1.0 if test_cases else None,
+            "first_failure": None,
+            "results": [],
+            "runner": "test",
+            "load_error": None,
+            "language": language,
+        },
+    )
+
+    class InvalidLLMEvaluator:
+        name = "llm"
+        provider = "gemini"
+        model_name = "mock"
+
+        def evaluate(self, **kwargs):
+            raise ValueError("duplicate criterion result")
+
+    monkeypatch.setattr(
+        pipeline, "get_evaluator", lambda: InvalidLLMEvaluator()
+    )
+
+    grade = grade_extraction(extraction_for(CORRECT))
+
+    assert grade["evaluator"] == "evidence (LLM fallback)"
+    assert grade["evaluator_provider"] == "evidence"
+    assert all(
+        0 <= item["marks_awarded"] <= item["max_marks"]
+        for item in grade["criterion_evaluations"]
+    )
+
+
+def test_unparseable_rubric_uses_defaults_but_requires_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+    monkeypatch.setenv("GRADING_LLM_PROVIDER", "evidence")
+    monkeypatch.setattr(
+        pipeline,
+        "run_tests",
+        lambda code, test_cases, language=None: {
+            "passed": len(test_cases),
+            "total": len(test_cases),
+            "pass_rate": 1.0 if test_cases else None,
+            "first_failure": None,
+            "results": [],
+            "runner": "test",
+            "load_error": None,
+            "language": language,
+        },
+    )
+    extraction = extraction_for(CORRECT)
+    extraction["sections"]["rubric"] = "Correctness: many marks"
+
+    grade = grade_extraction(extraction)
+
+    assert grade["max_score"] == 10
+    assert grade["needs_faculty_review"] is True
+    assert any("default criteria were used" in reason for reason in grade["confidence_reasons"])
+
+
+def test_code_without_assignment_question_requires_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+    monkeypatch.setenv("GRADING_LLM_PROVIDER", "evidence")
+    monkeypatch.setattr(
+        pipeline,
+        "run_tests",
+        lambda code, test_cases, language=None: {
+            "passed": len(test_cases),
+            "total": len(test_cases),
+            "pass_rate": 1.0 if test_cases else None,
+            "first_failure": None,
+            "results": [],
+            "runner": "test",
+            "load_error": None,
+            "language": language,
+        },
+    )
+    extraction = extraction_for(CORRECT)
+    extraction["sections"]["question"] = ""
+
+    grade = grade_extraction(extraction)
+
+    assert grade["needs_faculty_review"] is True
+    assert any("No question section" in reason for reason in grade["confidence_reasons"])
+
+
 def test_feedback_mentions_edge_case_for_buggy():
     buggy = grade_extraction(extraction_for(LOGIC_BUG))
     topics = [t["topic"] for t in buggy["weak_topics"]]
@@ -149,6 +307,22 @@ def test_batch_student_includes_submission_tests_without_hidden_inputs():
     hidden_case = next(case for case in student["testCases"] if case["hidden"])
     assert "call" not in hidden_case
     assert "expected" not in hidden_case
+
+
+def test_batch_student_displays_the_code_block_that_was_graded():
+    extraction = extraction_for("")
+    extraction["code_blocks"] = [
+        {"language": "python", "code": "   "},
+        {"language": "python", "code": CORRECT},
+    ]
+
+    student = _batch_student(
+        "25BCE1234.pdf",
+        extraction,
+        {"test_summary": {}, "static_analysis": {}},
+    )
+
+    assert student["submission"]["code"] == CORRECT
 
 
 def test_pipeline_grades_each_question_and_combines_scores(monkeypatch, tmp_path):

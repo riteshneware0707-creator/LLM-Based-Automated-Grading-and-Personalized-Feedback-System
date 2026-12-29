@@ -247,6 +247,28 @@ For a hosted deployment, set `VITE_API_URL` to the public backend URL. When it i
 unset, the frontend uses same-origin `/api` requests, which is appropriate for
 local development through the Vite proxy.
 
+### Grading safeguards
+
+- Individual PDFs, rubric files, and PDFs inside a batch are limited to 20 MiB.
+  Unreadable and password-protected PDFs are rejected; scanned PDFs need OCR,
+  which is not included.
+- Batch ZIP archives are limited to 100 MiB and 200 PDF entries.
+- If no code is extracted, automated marks are zero and the result is flagged
+  for faculty review. Blank, prose-only, or unrelated PDFs are not awarded
+  syntax or code-quality marks.
+- Code submissions without an extracted assignment question are flagged for
+  faculty review so unrelated code is not treated as an automatically verified
+  answer.
+- Unparseable rubric text uses the default rubric and requires faculty review.
+  Batch rubric marks must be finite and positive. LLM results with missing,
+  duplicate, non-finite, or unknown criterion marks use the evidence fallback.
+- Batch ZIPs must contain at least one PDF, use registration-number filenames,
+  and contain at most one PDF for each registration number. Entries exceeding
+  the individual PDF limit are rejected before their contents are read.
+- `GRADING_CRITERION_WEIGHTS`, when configured, must be a JSON object with
+  finite, non-negative weights; at least one criterion must have a positive
+  weight.
+
 ## Generate and try sample PDFs
 
 ```bash

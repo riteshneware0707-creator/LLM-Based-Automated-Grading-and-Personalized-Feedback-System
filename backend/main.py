@@ -2,6 +2,7 @@ import ast
 import io
 import json
 import logging
+import math
 import re
 import traceback
 import unicodedata
@@ -61,6 +62,7 @@ app.add_middleware(
 )
 
 MAX_PDF_SIZE = 20 * 1024 * 1024
+MAX_BATCH_ARCHIVE_SIZE = 100 * 1024 * 1024
 MAX_BATCH_FILES = 200
 REGISTRATION_NUMBER = re.compile(r"^(?P<year>\d{2})(?P<branch>[A-Za-z]{3})(?P<number>\d{4})\.pdf$", re.IGNORECASE)
 SECTION_LABELS = {
@@ -662,22 +664,44 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
             code_source = code_source.replace(sections["answer_key"], "", 1)
         code_blocks = extract_code_blocks(code_source, answer or None)
     metadata = extract_submission_metadata(raw_text)
+    first_code_block = next(
+        (block for block in code_blocks if block.get("code", "").strip()),
+        None,
+    )
 
     # Module 4: structural evidence for the grading stages. The reference
     # for similarity comes from the answer-key section when it has code.
     static_analysis = None
-    if code_blocks:
+    if first_code_block:
         if questions:
-            reference_code = questions[0]["reference_code"]
+            matching_question = next(
+                (
+                    question
+                    for question in questions
+                    if question["id"] == first_code_block.get("question_id")
+                ),
+                {},
+            )
+            reference_code = matching_question.get("reference_code")
         else:
             reference_blocks = extract_code_blocks(
                 raw_text, sections.get("answer_key", "")
             )
             reference_code = reference_blocks[0]["code"] if reference_blocks else None
         static_analysis = analyze_code(
-            code_blocks[0]["code"],
+            first_code_block["code"],
             reference_code,
-            language=code_blocks[0].get("language"),
+            language=first_code_block.get("language"),
+        )
+
+    warnings = []
+    if not raw_text:
+        warnings.append(
+            "No selectable text was found; this PDF may be scanned and need OCR."
+        )
+    if not first_code_block:
+        warnings.append(
+            "No code was extracted; verify the submission and review its grade manually."
         )
 
     return {
@@ -694,11 +718,7 @@ def parse_pdf(pdf_bytes: bytes) -> dict[str, Any]:
         "code_blocks": code_blocks,
         "static_analysis": static_analysis,
         "extracted_text": raw_text,
-        "warnings": (
-            ["No selectable text was found; this PDF may be scanned and need OCR."]
-            if not raw_text
-            else []
-        ),
+        "warnings": warnings,
     }
 
 
@@ -741,9 +761,106 @@ class GradeRequest(BaseModel):
     filename: str = ""
 
 
+def _validate_grade_extraction(extraction: dict[str, Any]) -> None:
+    sections = extraction.get("sections", {})
+    if not isinstance(sections, dict) or any(
+        key in sections and not isinstance(sections[key], str)
+        for key in ("question", "rubric", "answer_key", "student_answer")
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Extraction sections must contain text values.",
+        )
+
+    code_blocks = extraction.get("code_blocks", [])
+    if code_blocks is None:
+        code_blocks = []
+    if not isinstance(code_blocks, list) or any(
+        not isinstance(block, dict)
+        or not isinstance(block.get("code"), str)
+        or (
+            block.get("language") is not None
+            and not isinstance(block.get("language"), str)
+        )
+        for block in code_blocks
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Each extracted code block must contain code text and an optional language.",
+        )
+
+    questions = extraction.get("questions", [])
+    if questions is None:
+        questions = []
+    if not isinstance(questions, list):
+        raise HTTPException(status_code=422, detail="Questions must be a list.")
+    for question in questions:
+        if not isinstance(question, dict) or any(
+            not isinstance(question.get(key), str)
+            for key in (
+                "id",
+                "title",
+                "question",
+                "rubric",
+                "student_answer",
+                "code",
+            )
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Each extracted question must contain its text and code fields.",
+            )
+        test_cases = question.get("test_cases", [])
+        if not isinstance(test_cases, list):
+            raise HTTPException(
+                status_code=422,
+                detail="Question test_cases must be a list.",
+            )
+        test_ids = set()
+        for test_case in test_cases:
+            if (
+                not isinstance(test_case, dict)
+                or not isinstance(test_case.get("id"), str)
+                or not test_case["id"].strip()
+                or (
+                    test_case.get("call") is not None
+                    and not isinstance(test_case.get("call"), str)
+                )
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Each question test case must have a unique ID and optional call text.",
+                )
+            if test_case["id"] in test_ids:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Question test case IDs must be unique.",
+                )
+            test_ids.add(test_case["id"])
+        if (
+            question.get("language") is not None
+            and not isinstance(question.get("language"), str)
+        ) or (
+            question.get("reference_code") is not None
+            and not isinstance(question.get("reference_code"), str)
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Question language or reference_code has an invalid shape.",
+            )
+
+    static_analysis = extraction.get("static_analysis")
+    if static_analysis is not None and not isinstance(static_analysis, dict):
+        raise HTTPException(
+            status_code=422,
+            detail="Static analysis must be an object or null.",
+        )
+
+
 @app.post("/api/grade")
 async def grade(request: GradeRequest) -> dict[str, Any]:
     """Run Modules 3-12 over an extraction result and persist the grade."""
+    _validate_grade_extraction(request.extraction)
     return grade_extraction(request.extraction, request.filename)
 
 
@@ -772,7 +889,17 @@ def _batch_student(filename: str, extraction: dict[str, Any], grade: dict[str, A
     test_summary = grade.get("test_summary") or {}
     analysis = grade.get("static_analysis") or {}
     code_blocks = extraction.get("code_blocks") or []
-    code = code_blocks[0].get("code", "") if code_blocks else ""
+    code_block = next(
+        (
+            block
+            for block in code_blocks
+            if isinstance(block, dict)
+            and isinstance(block.get("code"), str)
+            and block["code"].strip()
+        ),
+        {},
+    )
+    code = code_block.get("code", "")
     # Per-question detail for multi-question submissions: the View work
     # page must show every question (prompt, code, marks, tests), not
     # just the first code block. Merge extraction questions with their
@@ -875,7 +1002,12 @@ async def create_batch_submission(
     filename = (file.filename or "").lower()
     if not filename.endswith(".zip"):
         raise HTTPException(status_code=415, detail="Upload a ZIP file.")
-    archive_bytes = await file.read()
+    archive_bytes = await file.read(MAX_BATCH_ARCHIVE_SIZE + 1)
+    if len(archive_bytes) > MAX_BATCH_ARCHIVE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="ZIP archive is too large. Maximum size is 100 MiB.",
+        )
     try:
         archive = zipfile.ZipFile(io.BytesIO(archive_bytes))
     except zipfile.BadZipFile as error:
@@ -890,16 +1022,37 @@ async def create_batch_submission(
     if len(entries) > MAX_BATCH_FILES:
         raise HTTPException(status_code=413, detail=f"A batch may contain at most {MAX_BATCH_FILES} PDFs.")
 
-    invalid_names = [info.filename for info in entries if not REGISTRATION_NUMBER.match(info.filename.split("/")[-1])]
+    registration_numbers = []
+    invalid_names = []
+    for info in entries:
+        student_filename = info.filename.split("/")[-1]
+        if REGISTRATION_NUMBER.match(student_filename):
+            registration_numbers.append(student_filename[:-4].upper())
+        else:
+            invalid_names.append(info.filename)
     if invalid_names:
         raise HTTPException(
             status_code=422,
             detail="Each PDF must be named like 25BCE2341.pdf. Invalid files: " + ", ".join(invalid_names[:5]),
         )
+    duplicate_regnos = sorted(
+        regno for regno, count in Counter(registration_numbers).items() if count > 1
+    )
+    if duplicate_regnos:
+        raise HTTPException(
+            status_code=422,
+            detail="Each student may have only one PDF in a batch. Duplicate registration numbers: "
+            + ", ".join(duplicate_regnos[:5]),
+        )
 
     teacher_rubric = (rubric_text or "").strip()
     if rubric_file is not None and rubric_file.filename:
-        raw = await rubric_file.read()
+        raw = await rubric_file.read(MAX_PDF_SIZE + 1)
+        if len(raw) > MAX_PDF_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="Rubric file is too large. Maximum size is 20 MiB.",
+            )
         if rubric_file.filename.lower().endswith(".pdf"):
             teacher_rubric = parse_pdf(raw).get("extracted_text", "").strip()
         else:
@@ -912,17 +1065,41 @@ async def create_batch_submission(
             raise HTTPException(status_code=422, detail="The rubric payload is invalid JSON.") from error
         if not isinstance(rubric_rows, list):
             raise HTTPException(status_code=422, detail="The rubric payload must be a list of criteria.")
+        if not rubric_rows:
+            raise HTTPException(
+                status_code=422,
+                detail="The rubric payload must include at least one criterion.",
+            )
         lines = []
         for row in rubric_rows:
             if not isinstance(row, dict):
-                continue
+                raise HTTPException(
+                    status_code=422,
+                    detail="Each rubric criterion must be an object.",
+                )
             label = row.get("description") or row.get("label") or row.get("id") or row.get("key") or "Criterion"
-            try:
-                max_marks = float(row.get("max", row.get("max_marks")))
-            except (TypeError, ValueError):
+            if not isinstance(label, str) or not label.strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail="Each rubric criterion must have a text label.",
+                )
+            raw_max_marks = row.get("max", row.get("max_marks"))
+            if isinstance(raw_max_marks, bool) or not isinstance(
+                raw_max_marks, (int, float)
+            ):
                 raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' must be a number.")
-            if max_marks < 0:
-                raise HTTPException(status_code=422, detail=f"Rubric mark for '{label}' cannot be negative.")
+            try:
+                max_marks = float(raw_max_marks)
+            except OverflowError as error:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Rubric mark for '{label}' must be a finite positive number.",
+                ) from error
+            if not math.isfinite(max_marks) or max_marks <= 0:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Rubric mark for '{label}' must be a finite positive number.",
+                )
             lines.append(f"{label}: {max_marks}")
         teacher_rubric = "\n".join(lines)
 
@@ -931,7 +1108,13 @@ async def create_batch_submission(
     for info in entries:
         short_name = info.filename.split("/")[-1]
         try:
-            pdf_bytes = archive.read(info)
+            if info.file_size > MAX_PDF_SIZE:
+                raise HTTPException(
+                    status_code=413,
+                    detail="PDF is too large. Maximum size is 20 MB.",
+                )
+            with archive.open(info) as pdf_file:
+                pdf_bytes = pdf_file.read(MAX_PDF_SIZE + 1)
             if len(pdf_bytes) > MAX_PDF_SIZE or not pdf_bytes.startswith(b"%PDF-"):
                 raise HTTPException(status_code=422, detail="PDF is too large or has an invalid PDF signature.")
             extraction = parse_pdf(pdf_bytes)
