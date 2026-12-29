@@ -187,6 +187,10 @@ and pricing. Before tuning, curate consented, teacher-corrected examples and
 keep a held-out set to measure grading quality. Treat this as a separate,
 explicit data and deployment decision.
 
+The HTTP endpoint that exported calibration examples is disabled until
+teacher authorization is implemented. Internal grading can still use existing
+faculty corrections as few-shot examples.
+
 ## ChromaDB retrieval
 
 ChromaDB is included in `backend/requirements.txt`. By default, the persistent local index is stored at:
