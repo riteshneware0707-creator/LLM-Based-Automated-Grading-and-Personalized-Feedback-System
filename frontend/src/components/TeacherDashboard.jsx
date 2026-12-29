@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Upload, Users } from "lucide-react";
+import { Archive, ArrowLeft, Check, ChevronLeft, ChevronRight, Eye, FileArchive, FileCode2, FolderTree, LoaderCircle, MessageSquareText, Search, Upload, Users } from "lucide-react";
 import { RubricBreakdown, TestCaseList } from "./ProblemPanel";
 import CodeViewer from "./CodeViewer";
 import { apiUrl } from "../api";
@@ -43,6 +43,8 @@ export default function TeacherDashboard({ onToast }) {
   // section inside each submission PDF (or the default) is used.
   const [rubricFile, setRubricFile] = useState(null);
   const [rubricText, setRubricText] = useState("");
+  const [studentQuery, setStudentQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All submissions");
 
   const selected = students.find((s) => s.regno === selectedRegno) || students[0] || null;
   const selectedQuestions = questionsOf(selected);
@@ -67,6 +69,12 @@ export default function TeacherDashboard({ onToast }) {
     ? (students.reduce((sum, s) => sum + (s.teacherMarks ?? s.llmMarks), 0) / students.length).toFixed(1)
     : "—";
   const awaiting = students.filter((s) => s.status === "Needs review").length;
+  const visibleStudents = students.filter((student) => {
+    const query = studentQuery.trim().toLowerCase();
+    const matchesQuery = !query || `${student.regno} ${student.name} ${student.feedback} ${student.reviewComment}`.toLowerCase().includes(query);
+    const matchesStatus = statusFilter === "All submissions" || student.status === statusFilter;
+    return matchesQuery && matchesStatus;
+  });
 
   function selectStudent(student) {
     setSelectedRegno(student.regno);
@@ -274,7 +282,8 @@ export default function TeacherDashboard({ onToast }) {
       <>
       <div className="dashboard-page-head">
         <div>
-          <h1>Evaluation dashboard</h1>
+          <p className="dashboard-overline">TEACHING / PROGRAMMING ASSESSMENT</p>
+          <h1>Assessment desk</h1>
           <p className="muted">{zipName ? `Batch: ${zipName}` : "Review evaluated submissions and teacher feedback."}</p>
         </div>
         <button type="button" className="btn btn-outline" onClick={() => setBatchPage("upload")}>
@@ -285,10 +294,10 @@ export default function TeacherDashboard({ onToast }) {
       {students.length > 0 ? (
       <>
       <div className="stats">
-        <div className="stat"><strong>{students.length}</strong><span>Students evaluated</span></div>
-        <div className="stat"><strong>{average}/{students[0]?.maxMarks ?? 10}</strong><span>Average marks</span></div>
-        <div className="stat"><strong>{awaiting}</strong><span>Awaiting teacher review</span></div>
-        <div className="stat"><strong>{totalTokens.toLocaleString()}</strong><span>Total tokens used</span></div>
+        <div className="stat"><span>SUBMISSIONS</span><strong>{students.length}</strong><small>evaluated in this batch</small></div>
+        <div className="stat"><span>CLASS AVERAGE</span><strong>{average}<i>/{students[0]?.maxMarks ?? 10}</i></strong><small>teacher marks where saved</small></div>
+        <div className={`stat${awaiting ? " stat-needs-review" : ""}`}><span>NEEDS YOUR EYE</span><strong>{awaiting}</strong><small>{awaiting ? "flagged for teacher review" : "nothing waiting for review"}</small></div>
+        <div className="stat"><span>PROCESSING</span><strong>{totalTokens.toLocaleString()}</strong><small>tokens used across the batch</small></div>
       </div>
 
       <div className={`dashboard-layout${view === "batch" ? " is-single" : ""}`}>
@@ -373,8 +382,15 @@ export default function TeacherDashboard({ onToast }) {
           ) : (
           <>
           <section className="card">
-            <div className="card-title">
-              <h2>Students</h2>
+            <div className="ledger-head">
+              <div><p className="ledger-label">CLASS REGISTER</p><h2>Submissions</h2></div>
+              <span className="ledger-count">{visibleStudents.length} of {students.length}</span>
+            </div>
+            <div className="ledger-tools">
+              <label className="ledger-search"><Search size={16} /><span className="sr-only">Search students and feedback</span><input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} placeholder="Find student, ID or feedback" /></label>
+              <div className="ledger-filters" role="group" aria-label="Filter submissions by status">
+                {["All submissions", "Needs review", "Teacher marked", "LLM graded"].map((status) => <button type="button" key={status} className={statusFilter === status ? "is-active" : ""} aria-pressed={statusFilter === status} onClick={() => setStatusFilter(status)}>{status}{status === "Needs review" && awaiting > 0 ? <b>{awaiting}</b> : null}</button>)}
+              </div>
             </div>
             <div className="table-wrap">
               <table className="dashboard-table">
@@ -382,7 +398,7 @@ export default function TeacherDashboard({ onToast }) {
                   <tr><th>Reg. no.</th><th>Marks</th><th>Status</th><th>Feedback / review comment</th><th>Tokens</th><th>Work</th></tr>
                 </thead>
                 <tbody>
-                  {students.map((s) => (
+                  {visibleStudents.map((s) => (
                     <tr key={s.regno} className={s.regno === selected.regno ? "is-selected" : ""}
                       onClick={() => selectStudent(s)}>
                       <td><strong>{s.regno}</strong><small>{s.name}</small></td>
@@ -401,6 +417,7 @@ export default function TeacherDashboard({ onToast }) {
                       </td>
                     </tr>
                   ))}
+                  {visibleStudents.length === 0 && <tr><td colSpan="6" className="ledger-empty">No submissions match. Clear the search or choose another status.</td></tr>}
                 </tbody>
               </table>
             </div>
