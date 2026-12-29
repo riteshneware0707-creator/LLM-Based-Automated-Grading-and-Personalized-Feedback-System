@@ -63,6 +63,7 @@ def test_gemini_uses_flash_json_mode_and_keeps_api_key_out_of_url(monkeypatch):
     result = LLMEvaluator("gemini", "secret-test-key")._call("grade code")
 
     assert result == '{"criterion_evaluations":[]}'
+    assert LLMEvaluator("gemini", "test-key").model_name == "gemini-3.6-flash"
     assert "gemini-3.6-flash:generateContent" in captured["url"]
     assert "secret-test-key" not in captured["url"]
     assert captured["headers"]["X-goog-api-key"] == "secret-test-key"
@@ -90,6 +91,7 @@ def test_gemini_model_can_be_configured(monkeypatch):
 
     LLMEvaluator("gemini", "test-key")._call("grade code")
 
+    assert LLMEvaluator("gemini", "test-key").model_name == "gemini-test-flash"
     assert "/gemini-test-flash:generateContent" in captured["url"]
 
 

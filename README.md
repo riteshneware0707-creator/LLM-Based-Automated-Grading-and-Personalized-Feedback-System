@@ -172,6 +172,9 @@ ollama pull qwen2.5-coder:7b
 ```
 
 Hosted providers additionally require their corresponding API key. Student identifiers are not included in LLM prompts.
+Each grading result records `evaluator_provider` and `evaluator_model`.
+If an LLM call fails and evidence grading is used instead, both fields report
+`evidence` so that fallback grades are not attributed to the model.
 
 Gemini Developer API free-tier access and quotas depend on the account and can
 change; verify current limits in Google AI Studio. Google may use free-tier

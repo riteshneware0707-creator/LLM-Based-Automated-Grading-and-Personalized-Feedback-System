@@ -149,7 +149,9 @@ def test_batch_student_includes_submission_tests_without_hidden_inputs():
     assert "expected" not in hidden_case
 
 
-def test_pipeline_grades_each_question_and_combines_scores(monkeypatch):
+def test_pipeline_grades_each_question_and_combines_scores(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
+
     def fake_run_tests(code, test_cases, language=None):
         return {
             "passed": len(test_cases),
@@ -212,3 +214,10 @@ def test_pipeline_grades_each_question_and_combines_scores(monkeypatch):
     assert grade["max_score"] == 20
     assert grade["test_summary"]["passed"] == 2
     assert grade["submission_id"]
+    assert grade["evaluator_provider"] == "evidence"
+    assert grade["evaluator_model"] == "evidence"
+    assert all(
+        result["evaluator_provider"] == "evidence"
+        and result["evaluator_model"] == "evidence"
+        for result in grade["question_results"]
+    )

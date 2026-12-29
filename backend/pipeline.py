@@ -63,6 +63,8 @@ def _grade_one(
     # Module 6: rubric evaluation (configured LLM or evidence fallback)
     evaluator = get_evaluator()
     evaluator_name = getattr(evaluator, "name", "evidence")
+    evaluator_provider = getattr(evaluator, "provider", "evidence")
+    evaluator_model = getattr(evaluator, "model_name", "evidence")
     try:
         if evaluator_name == "llm":
             evaluations = evaluator.evaluate(
@@ -89,6 +91,8 @@ def _grade_one(
             code=code,
         )
         evaluator_name = "evidence (LLM fallback)"
+        evaluator_provider = "evidence"
+        evaluator_model = "evidence"
 
     # Modules 7-8: scoring + confidence
     score_result = score(evaluations)
@@ -125,6 +129,8 @@ def _grade_one(
         "rubric_criteria": criteria,
         "question_id": (bank_entry or {}).get("id"),
         "evaluator": evaluator_name,
+        "evaluator_provider": evaluator_provider,
+        "evaluator_model": evaluator_model,
         **feedback,
     }
 
@@ -250,6 +256,24 @@ def _grade_multiple_questions(
             question_results[0]["evaluator"]
             if all(
                 result["evaluator"] == question_results[0]["evaluator"]
+                for result in question_results
+            )
+            else "mixed"
+        ),
+        "evaluator_provider": (
+            question_results[0]["evaluator_provider"]
+            if all(
+                result["evaluator_provider"]
+                == question_results[0]["evaluator_provider"]
+                for result in question_results
+            )
+            else "mixed"
+        ),
+        "evaluator_model": (
+            question_results[0]["evaluator_model"]
+            if all(
+                result["evaluator_model"]
+                == question_results[0]["evaluator_model"]
                 for result in question_results
             )
             else "mixed"

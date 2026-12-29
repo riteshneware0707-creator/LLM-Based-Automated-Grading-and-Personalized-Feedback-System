@@ -183,12 +183,22 @@ class LLMEvaluator:
         self.provider = provider
         self.api_key = api_key
 
+    @property
+    def model_name(self) -> str:
+        model_configuration = {
+            "gemini": ("GEMINI_MODEL", "gemini-3.6-flash"),
+            "ollama": ("OLLAMA_MODEL", "qwen2.5-coder:7b"),
+            "openai": ("OPENAI_MODEL", "gpt-4o-mini"),
+            "anthropic": ("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+        }
+        environment_variable, default = model_configuration.get(
+            self.provider, ("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+        )
+        return os.environ.get(environment_variable, default)
+
     def _call(self, prompt: str) -> str:
         if self.provider == "gemini":
-            model = quote(
-                os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
-                safe="-_.",
-            )
+            model = quote(self.model_name, safe="-_.")
             request = urllib.request.Request(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                 data=json.dumps(
@@ -219,9 +229,7 @@ class LLMEvaluator:
                 f"{base_url}/api/generate",
                 data=json.dumps(
                     {
-                        "model": os.environ.get(
-                            "OLLAMA_MODEL", "qwen2.5-coder:7b"
-                        ),
+                        "model": self.model_name,
                         "prompt": prompt,
                         "format": "json",
                         "stream": False,
@@ -238,7 +246,7 @@ class LLMEvaluator:
                 "https://api.openai.com/v1/chat/completions",
                 data=json.dumps(
                     {
-                        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+                        "model": self.model_name,
                         "messages": [{"role": "user", "content": prompt}],
                         "temperature": 0,
                         "response_format": {"type": "json_object"},
@@ -262,7 +270,7 @@ class LLMEvaluator:
             "https://api.anthropic.com/v1/messages",
             data=json.dumps(
                 {
-                    "model": os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+                    "model": self.model_name,
                     "max_tokens": 1500,
                     "temperature": 0,
                     "messages": [{"role": "user", "content": prompt}],
