@@ -9,6 +9,59 @@ from sandbox import run_tests
 from scoring_feedback import confidence_check, generate_feedback, score
 from static_analysis import analyze_code
 
+NO_CODE_MESSAGE = (
+    "No code block was found in this PDF. Check that you uploaded the correct "
+    "programming submission and that its code is selectable text. Scanned code "
+    "pages need OCR. No grade was created."
+)
+NO_CONTEXT_MESSAGE = (
+    "This PDF contains code, but no assignment question or rubric was found. "
+    "Upload the correct programming submission or include its assignment context. "
+    "No grade was created."
+)
+
+
+class SubmissionValidationError(ValueError):
+    """Raised when an uploaded document cannot be graded as a submission."""
+
+
+def _has_extracted_code(extraction: dict[str, Any]) -> bool:
+    code_blocks = extraction.get("code_blocks") or []
+    questions = extraction.get("questions") or []
+    return any(
+        isinstance(block, dict)
+        and isinstance(block.get("code"), str)
+        and bool(block["code"].strip())
+        for block in code_blocks
+    ) or any(
+        isinstance(question, dict)
+        and isinstance(question.get("code"), str)
+        and bool(question["code"].strip())
+        for question in questions
+    )
+
+
+def _has_assignment_context(
+    extraction: dict[str, Any], teacher_rubric: str
+) -> bool:
+    sections = extraction.get("sections") or {}
+    questions = extraction.get("questions") or []
+    return (
+        (isinstance(sections, dict) and any(
+            isinstance(sections.get(key), str) and sections[key].strip()
+            for key in ("question", "rubric")
+        ))
+        or bool(teacher_rubric.strip())
+        or any(
+            isinstance(question, dict)
+            and any(
+                isinstance(question.get(key), str) and question[key].strip()
+                for key in ("question", "rubric")
+            )
+            for question in questions
+        )
+    )
+
 
 def _display_test_cases(test_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     displayed = []
@@ -339,6 +392,11 @@ def _grade_multiple_questions(
 def grade_extraction(
     extraction: dict[str, Any], filename: str = "", teacher_rubric: str = ""
 ) -> dict[str, Any]:
+    if not _has_extracted_code(extraction):
+        raise SubmissionValidationError(NO_CODE_MESSAGE)
+    if not _has_assignment_context(extraction, teacher_rubric):
+        raise SubmissionValidationError(NO_CONTEXT_MESSAGE)
+
     questions = extraction.get("questions") or []
     if questions:
         return _grade_multiple_questions(extraction, filename, teacher_rubric)

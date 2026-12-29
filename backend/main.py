@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from languages import detect_language, normalize_language
 from sandbox import SandboxUnavailableError
 import storage
-from pipeline import grade_extraction
+from pipeline import SubmissionValidationError, grade_extraction
 from static_analysis import analyze_code
 
 app = FastAPI(title="Automated Grading — PDF Ingestion", version="0.1.0")
@@ -861,14 +861,22 @@ def _validate_grade_extraction(extraction: dict[str, Any]) -> None:
 async def grade(request: GradeRequest) -> dict[str, Any]:
     """Run Modules 3-12 over an extraction result and persist the grade."""
     _validate_grade_extraction(request.extraction)
-    return grade_extraction(request.extraction, request.filename)
+    try:
+        return grade_extraction(request.extraction, request.filename)
+    except SubmissionValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @app.post("/api/submissions")
 async def create_submission(file: UploadFile = File(...)) -> dict[str, Any]:
     """Full pipeline in one call: PDF upload -> extraction -> grade."""
     extraction = await extract_pdf(file)
-    grade_result = grade_extraction(extraction, extraction.get("filename", ""))
+    try:
+        grade_result = grade_extraction(
+            extraction, extraction.get("filename", "")
+        )
+    except SubmissionValidationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     return {"extraction": extraction, "grade": grade_result}
 
 
@@ -1129,6 +1137,8 @@ async def create_batch_submission(
             storage.save_batch_student(student)
         except HTTPException as error:
             errors.append({"filename": short_name, "error": error.detail})
+        except SubmissionValidationError as error:
+            errors.append({"filename": short_name, "error": str(error)})
         except Exception as error:
             logger.exception("Batch grading failed for %s", short_name)
             errors.append({"filename": short_name, "error": f"{type(error).__name__}: {error}"})

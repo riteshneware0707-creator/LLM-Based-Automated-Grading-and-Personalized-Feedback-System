@@ -34,6 +34,7 @@ export default function TeacherDashboard({ onToast }) {
   const [students, setStudents] = useState([]);
   const [selectedRegno, setSelectedRegno] = useState("");
   const [zipName, setZipName] = useState("");
+  const [batchNotice, setBatchNotice] = useState(null);
   const [evaluating, setEvaluating] = useState(false);
   const [teacherMarks, setTeacherMarks] = useState("");
   const [questionMarks, setQuestionMarks] = useState({}); // qid -> teacher marks for that question
@@ -100,8 +101,12 @@ export default function TeacherDashboard({ onToast }) {
 
   async function handleZip(file) {
     if (!file) return;
+    setBatchNotice(null);
     if (!file.name.toLowerCase().endsWith(".zip")) {
-      onToast?.({ type: "error", message: "Please upload one ZIP file with all submissions." });
+      setBatchNotice({
+        type: "error",
+        message: "Choose a ZIP file containing the class submissions.",
+      });
       return;
     }
     setZipName(`${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`);
@@ -118,21 +123,37 @@ export default function TeacherDashboard({ onToast }) {
       try { payload = responseText ? JSON.parse(responseText) : null; } catch { /* handled below */ }
       if (!res.ok) {
         const detail = payload?.detail;
+        if (Array.isArray(detail?.errors) && detail.errors.length) {
+          setBatchNotice({
+            type: "error",
+            message: "No PDFs were graded. Fix the issues below and upload the ZIP again.",
+            errors: detail.errors,
+          });
+          return;
+        }
         const message = typeof detail === "string" ? detail : detail?.message;
-        const fileErrors = detail?.errors?.map((item) => `${item.filename}: ${item.error}`).join("; ");
-        throw new Error(fileErrors || message || `Batch evaluation failed (HTTP ${res.status}). Start the backend on port 8011 or redeploy the latest backend.`);
+        throw new Error(message || `Batch evaluation failed (HTTP ${res.status}). Start the backend on port 8011 or redeploy the latest backend.`);
       }
       if (!payload) throw new Error("The batch endpoint returned an empty response.");
       if (Array.isArray(payload.students) && payload.students.length) {
         setStudents(payload.students);
         selectStudent(payload.students[0]);
         completed = true;
-        if (payload.errors?.length) onToast?.({ type: "error", message: `${payload.errors.length} submission(s) could not be graded.` });
+        if (payload.errors?.length) {
+          setBatchNotice({
+            type: "warning",
+            message: `${payload.errors.length} PDF${payload.errors.length === 1 ? "" : "s"} could not be graded. Fix the listed files and upload the ZIP again.`,
+            errors: payload.errors,
+          });
+        }
       } else {
         throw new Error("No students returned");
       }
     } catch (error) {
-      onToast?.({ type: "error", message: error.message || "Batch evaluation failed." });
+      setBatchNotice({
+        type: "error",
+        message: error.message || "Batch evaluation failed. Check the ZIP and try again.",
+      });
     } finally {
       setTimeout(() => {
         setEvaluating(false);
@@ -208,6 +229,34 @@ export default function TeacherDashboard({ onToast }) {
           <span>2</span> Evaluation dashboard
         </button>
       </nav>
+
+      {batchNotice && (
+        <div
+          className={`alert ${batchNotice.type === "warning" ? "alert-warn" : "alert-error"}`}
+          role={batchNotice.type === "warning" ? "status" : "alert"}
+        >
+          <strong>{batchNotice.message}</strong>
+          {batchNotice.errors?.length > 0 && (
+            <details className="upload-issue-details">
+              <summary>
+                {batchNotice.errors.length === 1
+                  ? "Show the affected PDF"
+                  : `Show ${batchNotice.errors.length} affected PDFs`}
+              </summary>
+              <ul className="upload-issue-list">
+                {batchNotice.errors.map((issue, index) => (
+                  <li key={`${issue.filename || "submission"}-${index}`}>
+                    {issue.filename ? `${issue.filename}: ` : ""}
+                    {typeof issue.error === "string"
+                      ? issue.error
+                      : JSON.stringify(issue.error)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
 
       {batchPage === "upload" && (
       <>

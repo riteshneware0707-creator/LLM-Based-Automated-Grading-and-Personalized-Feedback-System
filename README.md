@@ -253,12 +253,12 @@ local development through the Vite proxy.
   Unreadable and password-protected PDFs are rejected; scanned PDFs need OCR,
   which is not included.
 - Batch ZIP archives are limited to 100 MiB and 200 PDF entries.
-- If no code is extracted, automated marks are zero and the result is flagged
-  for faculty review. Blank, prose-only, or unrelated PDFs are not awarded
-  syntax or code-quality marks.
-- Code submissions without an extracted assignment question are flagged for
-  faculty review so unrelated code is not treated as an automatically verified
-  answer.
+- If no code is extracted, grading is stopped and no grade is saved. The
+  response asks the uploader to check the file and notes that scanned code
+  pages need OCR.
+- Code without an assignment question or rubric is also rejected, unless the
+  teacher provides a rubric for the batch. This prevents context-free code
+  documents from receiving a grade.
 - Unparseable rubric text uses the default rubric and requires faculty review.
   Batch rubric marks must be finite and positive. LLM results with missing,
   duplicate, non-finite, or unknown criterion marks use the evidence fallback.

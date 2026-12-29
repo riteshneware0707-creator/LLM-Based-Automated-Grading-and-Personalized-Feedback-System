@@ -3,6 +3,7 @@ import io
 import zipfile
 
 import pytest
+import pymupdf as fitz
 from fastapi import HTTPException
 
 import main
@@ -134,6 +135,37 @@ def test_batch_checks_pdf_size_before_reading_entry_contents(monkeypatch):
     assert error.value.detail["errors"][0]["error"] == (
         "PDF is too large. Maximum size is 20 MB."
     )
+
+
+def test_batch_reports_code_free_pdf_without_grading_or_persisting(monkeypatch):
+    document = fitz.open()
+    document.new_page()
+    blank_pdf = document.tobytes()
+    document.close()
+    upload = FakeUpload(make_archive([("25BCE1234.pdf", blank_pdf)]))
+    monkeypatch.setattr(
+        main.storage,
+        "save_batch_student",
+        lambda student: pytest.fail("A rejected PDF must not be persisted"),
+    )
+    monkeypatch.setattr(
+        main.storage,
+        "save_submission",
+        lambda **kwargs: pytest.fail("A rejected PDF must not be persisted"),
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(
+            main.create_batch_submission(
+                upload,
+                rubric="",
+                rubric_text="",
+                rubric_file=None,
+            )
+        )
+
+    assert error.value.status_code == 422
+    assert "No code block was found" in error.value.detail["errors"][0]["error"]
 
 
 def test_batch_rejects_oversized_rubric_file(monkeypatch):

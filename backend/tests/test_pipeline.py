@@ -9,7 +9,7 @@ import pymupdf as fitz
 os.environ.setdefault("GRADING_DB_PATH", "/tmp/test-grading.db")
 os.environ.setdefault("GRADING_LLM_PROVIDER", "evidence")
 
-from pipeline import grade_extraction
+from pipeline import SubmissionValidationError, grade_extraction
 import pipeline
 from main import _batch_student, parse_pdf
 from rubric import parse_rubric
@@ -130,7 +130,8 @@ def test_required_docker_uses_docker_when_available(monkeypatch):
     assert summary["passed"] == 1
 
 
-def test_pipeline_scores_ordering_matches_human_marks():
+def test_pipeline_scores_ordering_matches_human_marks(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     correct = grade_extraction(extraction_for(CORRECT))
     buggy = grade_extraction(extraction_for(LOGIC_BUG))
     broken = grade_extraction(extraction_for(SYNTAX_ERROR))
@@ -141,14 +142,15 @@ def test_pipeline_scores_ordering_matches_human_marks():
     assert correct["total_score"] > buggy["total_score"] > broken["total_score"]
 
 
-def test_pipeline_flags_syntax_error_for_review():
+def test_pipeline_flags_syntax_error_for_review(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     broken = grade_extraction(extraction_for(SYNTAX_ERROR))
     assert broken["needs_faculty_review"] is True
     assert broken["test_summary"]["passed"] == 0
     assert broken["submission_id"]
 
 
-def test_pipeline_zeroes_code_free_work_and_requires_review(monkeypatch, tmp_path):
+def test_pipeline_rejects_code_free_work_before_grading(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     monkeypatch.setenv("GRADING_LLM_PROVIDER", "gemini")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -157,40 +159,43 @@ def test_pipeline_zeroes_code_free_work_and_requires_review(monkeypatch, tmp_pat
         raise AssertionError("Tests must not run when no code was extracted")
 
     monkeypatch.setattr(pipeline, "run_tests", fail_if_tests_run)
+    monkeypatch.setattr(
+        pipeline.storage,
+        "save_submission",
+        lambda **kwargs: pytest.fail("A rejected upload must not be persisted"),
+    )
     extraction = extraction_for("")
     extraction["sections"]["student_answer"] = (
         "The algorithm should add both values."
     )
 
-    grade = grade_extraction(extraction)
+    with pytest.raises(
+        SubmissionValidationError, match="No code block was found"
+    ) as error:
+        grade_extraction(extraction)
 
-    assert grade["total_score"] == 0
-    assert grade["needs_faculty_review"] is True
-    assert grade["confidence"] < 0.7
-    assert any("No code was extracted" in reason for reason in grade["confidence_reasons"])
-    assert all(
-        evaluation["marks_awarded"] == 0
-        for evaluation in grade["criterion_evaluations"]
-    )
-    assert grade["evaluator"] == "evidence (no code)"
-    assert grade["test_summary"]["runner"] == "none"
+    assert "No grade was created" in str(error.value)
 
 
-def test_blank_pdf_end_to_end_is_zeroed_and_flagged(monkeypatch, tmp_path):
+def test_blank_pdf_is_rejected_before_grading(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     monkeypatch.setenv("GRADING_LLM_PROVIDER", "evidence")
+    monkeypatch.setattr(
+        pipeline.storage,
+        "save_submission",
+        lambda **kwargs: pytest.fail("A rejected upload must not be persisted"),
+    )
     document = fitz.open()
     document.new_page()
     pdf_bytes = document.tobytes()
     document.close()
     extraction = parse_pdf(pdf_bytes)
 
-    grade = grade_extraction(extraction, "blank.pdf")
-
-    assert grade["total_score"] == 0
-    assert grade["needs_faculty_review"] is True
-    assert grade["submission_id"]
     assert any("No code was extracted" in warning for warning in extraction["warnings"])
+    with pytest.raises(
+        SubmissionValidationError, match="No code block was found"
+    ):
+        grade_extraction(extraction, "blank.pdf")
 
 
 def test_pipeline_uses_evidence_fallback_for_invalid_llm_results(monkeypatch, tmp_path):
@@ -259,40 +264,31 @@ def test_unparseable_rubric_uses_defaults_but_requires_review(monkeypatch, tmp_p
     assert any("default criteria were used" in reason for reason in grade["confidence_reasons"])
 
 
-def test_code_without_assignment_question_requires_review(monkeypatch, tmp_path):
+def test_code_without_assignment_context_is_rejected(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     monkeypatch.setenv("GRADING_LLM_PROVIDER", "evidence")
-    monkeypatch.setattr(
-        pipeline,
-        "run_tests",
-        lambda code, test_cases, language=None: {
-            "passed": len(test_cases),
-            "total": len(test_cases),
-            "pass_rate": 1.0 if test_cases else None,
-            "first_failure": None,
-            "results": [],
-            "runner": "test",
-            "load_error": None,
-            "language": language,
-        },
-    )
     extraction = extraction_for(CORRECT)
     extraction["sections"]["question"] = ""
+    extraction["sections"]["rubric"] = ""
 
-    grade = grade_extraction(extraction)
+    with pytest.raises(
+        SubmissionValidationError, match="no assignment question or rubric"
+    ):
+        grade_extraction(extraction)
 
-    assert grade["needs_faculty_review"] is True
-    assert any("No question section" in reason for reason in grade["confidence_reasons"])
 
-
-def test_feedback_mentions_edge_case_for_buggy():
+def test_feedback_mentions_edge_case_for_buggy(monkeypatch, tmp_path):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     buggy = grade_extraction(extraction_for(LOGIC_BUG))
     topics = [t["topic"] for t in buggy["weak_topics"]]
     assert "Edge-case handling" in topics
     assert buggy["student_feedback"]
 
 
-def test_batch_student_includes_submission_tests_without_hidden_inputs():
+def test_batch_student_includes_submission_tests_without_hidden_inputs(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(pipeline.storage, "DB_PATH", tmp_path / "grading.db")
     extraction = extraction_for(CORRECT)
     grade = grade_extraction(extraction)
 
