@@ -643,3 +643,9 @@ h1, h2, h3, .brand-name, .stat strong, .score-pill, .drop-title { font-family: v
   .dashboard-main > .card { animation: none; }
   .btn:hover:not(:disabled) { transform: none; }
 }
+
+/* Exam-paper stamp theme toggle — quiet version */
+.theme-stamp { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 13px; border: 1.5px solid var(--border-strong); border-radius: 0; background: var(--surface); color: var(--ink); box-shadow: 2px 2px 0 var(--border-strong); font-family: "JetBrains Mono", monospace; font-size: 11px; font-weight: 700; letter-spacing: .1em; cursor: pointer; transition: transform .08s ease, box-shadow .08s ease, background .15s ease; }
+.theme-stamp svg { color: var(--accent); }
+.theme-stamp:hover { background: var(--surface-2); }
+.theme-stamp:active { transform: translate(2px,2px); box-shadow: 0 0 0 var(--border-strong); }

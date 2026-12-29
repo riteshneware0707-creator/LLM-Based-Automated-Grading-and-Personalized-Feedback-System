@@ -33,14 +33,12 @@ export default function App() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [backendStatus, setBackendStatus] = useState("checking");
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme === "dark" ? "dark" : "light");
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [graderPage, setGraderPage] = useState("upload"); // page 1 upload, page 2 evaluation
   const [singleTeacherMarks, setSingleTeacherMarks] = useState("");
   const [singleReviewComment, setSingleReviewComment] = useState("");
   const [singleSavedMarks, setSingleSavedMarks] = useState(null);
   const [savingSingleMarking, setSavingSingleMarking] = useState(false);
   const resultsRef = useRef(null);
-  const themeMenuRef = useRef(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -49,19 +47,6 @@ export default function App() {
       ?.setAttribute("content", theme === "dark" ? "#101216" : "#F5F2EA");
   }, [theme]);
 
-  useEffect(() => {
-    if (!themeMenuOpen) return undefined;
-    const close = (event) => {
-      if (!themeMenuRef.current?.contains(event.target)) setThemeMenuOpen(false);
-    };
-    const closeOnEscape = (event) => { if (event.key === "Escape") setThemeMenuOpen(false); };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [themeMenuOpen]);
 
   // Stage label is cosmetic until the backend streams real progress.
   useEffect(() => {
@@ -297,20 +282,13 @@ export default function App() {
               <span className="backend-dot" aria-hidden="true" />
               {backendStatus === "online" ? "Service online" : backendStatus === "offline" ? "Service offline" : "Checking service"}
             </span>
-            <div className="theme-picker" ref={themeMenuRef}>
-              {theme === "dark" ? <Moon size={16} /> : <Sun size={16} />}
-              <button type="button" className="theme-trigger" onClick={() => setThemeMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={themeMenuOpen}>
-                {theme === "dark" ? "Exam Hall Dark" : "Exam Hall Light"}
-              </button>
-              {themeMenuOpen && <div className="theme-menu" role="menu">
-                {["light", "dark"].map((option) => (
-                  <button key={option} type="button" role="menuitemradio" aria-checked={theme === option} className={theme === option ? "is-selected" : ""}
-                    onClick={() => { setTheme(option); setThemeMenuOpen(false); }}>
-                    {option === "dark" ? "Exam Hall Dark" : "Exam Hall Light"}
-                  </button>
-                ))}
-              </div>}
-            </div>
+            <button type="button" className="theme-stamp"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              aria-pressed={theme === "dark"}
+              title={theme === "dark" ? "Switch to Exam Hall Light" : "Switch to Exam Hall Dark"}>
+              {theme === "dark" ? <Moon size={14} /> : <Sun size={14} />}
+              {theme === "dark" ? "DARK MODE" : "LIGHT MODE"}
+            </button>
             <div className="segmented" role="tablist" aria-label="View as">
               {["student", "teacher"].map((r) => (
                 <button key={r} type="button" role="tab" aria-selected={role === r}
