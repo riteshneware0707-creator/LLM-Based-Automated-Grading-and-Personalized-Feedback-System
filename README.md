@@ -191,6 +191,19 @@ The HTTP endpoint that exported calibration examples is disabled until
 teacher authorization is implemented. Internal grading can still use existing
 faculty corrections as few-shot examples.
 
+For an offline score-level benchmark, prepare a separate held-out CSV with
+exactly these columns: `predicted_score`, `teacher_score`, and `max_score`.
+Use de-identified score values only; do not include student names, IDs, code,
+or other submission content. From the repository root, run:
+
+```powershell
+python .\backend\evaluate_grades.py "C:\private-data\teacher-verified.csv"
+```
+
+The report includes mean absolute error in marks and percent of the available
+marks, mean signed bias, and exact-agreement rate. It does not evaluate
+criterion-level marks or generate model predictions.
+
 ## ChromaDB retrieval
 
 ChromaDB is included in `backend/requirements.txt`. By default, the persistent local index is stored at:
